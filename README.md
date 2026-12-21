@@ -225,7 +225,7 @@ Ripple reads the full diff plus blast radius files. Larger change sets consume m
 | "Run `/speckit.tasks` first" | Generate tasks before running scan |
 | "Run `/speckit.ripple.scan` first" | Scan must run before resolve or check |
 | No findings generated | Confirm the implementation exists on disk and there are committed/staged/unstaged/untracked changes vs. the base branch; if your default branch isn't `main`/`master`/`develop`, pass `--base <ref>` |
-| Prerequisite script not found under `.specify/extensions/ripple/scripts/` | Ripple 1.1.0 on Spec Kit 0.12.6 or later resolves the script to the wrong place. Upgrade to Ripple 1.1.1 |
+| Prerequisite script not found (`.specify/extensions/ripple/scripts/...`, or a bare `scripts/...` path) | Ripple 1.1.0 resolves the script to the wrong place on Spec Kit 0.12.6 and later, and on some older CLIs. Upgrade to Ripple 1.1.1 |
 | Command not available | Check `specify extension list`, restart agent session, reinstall |
 
 ## Requirements

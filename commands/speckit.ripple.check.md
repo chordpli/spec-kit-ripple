@@ -146,7 +146,14 @@ Output a summary:
   - Otherwise → "NOT CONVERGED — {N} findings awaiting action ({breakdown by severity and status}). Continue the loop: resolve → implement → check."
 - Critical-path line, keyed on the same action set as the verdict and clearly scoped so it is never read as full convergence: "All CRITICAL findings resolved or accepted — critical path clear." or "{N} critical findings still awaiting action. Address before merging."
 - If WORSENED findings exist: highlight them prominently and suggest `/speckit.ripple.resolve` to plan a new fix
-- **Coverage warning**: compare the files changed since the scan (`git diff {Scanned-Commit} --name-status` plus untracked files — leaving out `FEATURE_DIR` and `.specify/`, which hold Spec Kit artifacts such as the report itself, not implementation) against the files examined in Steps 3–4. If some were not covered: "{N} changed files were not covered by fix-induced analysis — run `/speckit.ripple.scan --diff` to scan them." If the report has no `**Scanned-Commit**` header (pre-1.1.0 scan), skip this warning — the change set since the scan cannot be reconstructed.
+- **Coverage warning**: list the files changed since the scan — leaving out the feature directory and `.specify/`, which hold Spec Kit artifacts such as the report itself, not implementation. With **FEATURE_REL** = `FEATURE_DIR` as a path relative to the repository root (e.g. `specs/001-photo-upload`):
+
+  ```bash
+  git diff --name-status {Scanned-Commit} -- ':(top)' ':(top,exclude,literal){FEATURE_REL}' ':(top,exclude,literal).specify'
+  git ls-files --others --exclude-standard -- ':(top)' ':(top,exclude,literal){FEATURE_REL}' ':(top,exclude,literal).specify'
+  ```
+
+  Compare that list against the files examined in Steps 3–4. If some were not covered: "{N} changed files were not covered by fix-induced analysis — run `/speckit.ripple.scan --diff` to scan them." If the report has no `**Scanned-Commit**` header (pre-1.1.0 scan), skip this warning — the change set since the scan cannot be reconstructed.
 
 ## Rules
 

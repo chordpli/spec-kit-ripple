@@ -78,16 +78,16 @@ BASE represents the state of the codebase **before** implementation. All analysi
 
 The after-state is the **working tree**, not HEAD — `/speckit.implement` typically leaves changes uncommitted. Never restrict the diff to committed history (`..HEAD`).
 
-Run both from the repository root:
+Run both:
 
 ```bash
 # committed + staged + unstaged changes vs. baseline
-git diff --name-status -M -C {BASE} -- . ':(exclude){FEATURE_REL}' ':(exclude).specify'
+git diff --name-status -M -C {BASE} -- ':(top)' ':(top,exclude,literal){FEATURE_REL}' ':(top,exclude,literal).specify'
 # untracked files — treat as status A
-git ls-files --others --exclude-standard -- . ':(exclude){FEATURE_REL}' ':(exclude).specify'
+git ls-files --others --exclude-standard -- ':(top)' ':(top,exclude,literal){FEATURE_REL}' ':(top,exclude,literal).specify'
 ```
 
-The two `:(exclude)` pathspecs keep Spec Kit's own artifacts out of the analysis: the feature directory (`spec.md`, `plan.md`, `tasks.md` — and `ripple-report.md` / `ripple-fixes.md`, which Ripple itself writes) and `.specify/`. They describe or tool the implementation; they are not the implementation. Apply the same two pathspecs to every `git diff` / `git ls-files` in this command.
+(`top` anchors each pathspec at the repository root whatever the current directory; `literal` stops a feature directory name containing `*` or `[` from being read as a pattern.) The two exclude pathspecs keep Spec Kit's own artifacts out of the analysis: the feature directory (`spec.md`, `plan.md`, `tasks.md` — and `ripple-report.md` / `ripple-fixes.md`, which Ripple itself writes) and `.specify/`. They describe or tool the implementation; they are not the implementation. Apply the same pathspecs to every `git diff` / `git ls-files` in this command.
 
 This produces the **change set** — the files changed by the implementation. They are the **cause** of potential ripple effects. Status letters: `A` added, `M` modified, `D` deleted, `T` type change, plus `R`/`C` (rename/copy — a three-field row `R100 old/path new/path`; analyze the **new** path, and treat the move itself as a potential Interface Contract ripple for anything that still references the old path).
 

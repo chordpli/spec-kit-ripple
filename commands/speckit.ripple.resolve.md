@@ -162,7 +162,7 @@ _Skipped in `--dry-run`, and for a finding the user deferred ("later")._ After e
 
 #### 3e: Generate Implementation Guidance
 
-After recording the decision, output a brief implementation note for the chosen strategy:
+_Skipped for "later" (nothing was decided) and for "skip" (no code change follows)._ After recording the decision, output a brief implementation note for the chosen strategy:
 
 ```markdown
 ### Implementation for R-{NNN}
@@ -207,7 +207,7 @@ _Skipped in `--dry-run`, and for a deferred finding._ After each recorded decisi
 - Write the plan for the finding just decided, replacing any previous plan for the same `R-{NNN}`
 - Carry over entries from the prior `ripple-fixes.md` (loaded in Step 1) for other findings whose status is still `OPEN` or `RESOLUTION_PLANNED`; drop all others — their plans are finished, failed, or accepted
 - If no entries remain after regeneration, keep the header and write: "No fix plans awaiting application — see ripple-report.md for current finding status."
-- After all resolutions, inform the user: "Fix plans saved to `specs/{feature}/ripple-fixes.md`. Run `/speckit.implement specs/{feature}/ripple-fixes.md` to apply them, or implement manually."
+- After all resolutions, and only if at least one fix plan was recorded in this session, inform the user — using the actual path of the file in `FEATURE_DIR`: "Fix plans saved to `{path to ripple-fixes.md}`. Run `/speckit.implement {path to ripple-fixes.md}` to apply them, or implement manually."
 
 Then proceed to the next finding: "Next: R-{NNN} — {title} [{severity}]"
 
@@ -231,9 +231,9 @@ _Skipped entirely in `--dry-run`._ After all findings are processed (or the user
 | {datetime} | {all/critical/R-NNN} | {count} | {count} | {count} | {count} |
 ```
 
-Column meanings, per session: **Planned** = findings set to `RESOLUTION_PLANNED`; **Accepted Risk** = findings set to `ACCEPTED_RISK`; **Deferred** = findings the user answered "later" (status unchanged); **Still Open** = findings in scope that remain `OPEN` or `WORSENED` when the session ends — deferred ones plus any not reached before "stop".
+Column meanings, per session: **Planned** = findings set to `RESOLUTION_PLANNED`; **Accepted Risk** = findings set to `ACCEPTED_RISK`; **Deferred** = findings the user answered "later" (status unchanged); **Still Open** = findings in scope whose status is `OPEN` or `WORSENED` when the session ends — including deferred ones in that status and any not reached before "stop". Deferred and Still Open can overlap: a deferred `OPEN` finding counts in both, a deferred finding named by ID in another status (e.g. `MITIGATED`) only in Deferred.
 
-**Legacy header**: a table created before 1.1.1 is headed `Resolved | Accepted Risk | Skipped`. Rewrite that header row to the names above — the columns keep their positions and their existing rows stay as they are (`Resolved` always counted planned fixes; this command never resolves a finding).
+**Legacy header**: a table created before 1.1.1 is headed `Resolved | Accepted Risk | Skipped`. Rewrite that header row to the names above — the columns keep their positions and the existing rows stay as they are — and add this line directly under the table, once: `> Rows dated before {today} were written by Ripple 1.1.0 or earlier: "Planned" was then headed "Resolved" (it always counted planned fixes), and the "Deferred" column holds that version's "Skipped" count, which had no fixed definition.`
 
 **Deduplication rule**: Before writing, scan the report for existing `## Resolution History` headings. If more than one exists (from a prior bug), merge all rows into a single table under one heading and remove the duplicate.
 
