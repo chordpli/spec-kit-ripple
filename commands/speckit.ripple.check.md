@@ -1,8 +1,9 @@
 ---
 description: "Re-verify ripple report items and update resolution status"
 scripts:
-  sh: scripts/bash/check-prerequisites.sh --json --paths-only
-  ps: scripts/powershell/check-prerequisites.ps1 -Json -PathsOnly
+  sh: ../../scripts/bash/check-prerequisites.sh --json --paths-only
+  ps: ../../scripts/powershell/check-prerequisites.ps1 -Json -PathsOnly
+  py: ../../scripts/python/check_prerequisites.py --json --paths-only
 ---
 
 # Ripple Check
@@ -36,7 +37,7 @@ Examples:
 
 ### Step 1: Load Context
 
-Run `{SCRIPT}` from the repository root and parse `FEATURE_DIR` from the JSON output. (If the `{SCRIPT}` placeholder was not substituted at install time, run `.specify/scripts/bash/check-prerequisites.sh --json --paths-only`, or on Windows `.specify/scripts/powershell/check-prerequisites.ps1 -Json -PathsOnly`.) Then load:
+Run `{SCRIPT}` from the repository root and parse `FEATURE_DIR` from the JSON output. (If the `{SCRIPT}` placeholder was not substituted at install time, or the substituted script path does not exist, run `.specify/scripts/bash/check-prerequisites.sh --json --paths-only`, or on Windows `.specify/scripts/powershell/check-prerequisites.ps1 -Json -PathsOnly`.) Then load:
 
 - **Required**: `ripple-report.md` (from a previous scan)
 - **Required**: `tasks.md`, `spec.md`
@@ -145,7 +146,7 @@ Output a summary:
   - Otherwise → "NOT CONVERGED — {N} findings awaiting action ({breakdown by severity and status}). Continue the loop: resolve → implement → check."
 - Critical-path line, keyed on the same action set as the verdict and clearly scoped so it is never read as full convergence: "All CRITICAL findings resolved or accepted — critical path clear." or "{N} critical findings still awaiting action. Address before merging."
 - If WORSENED findings exist: highlight them prominently and suggest `/speckit.ripple.resolve` to plan a new fix
-- **Coverage warning**: compare the files changed since the scan (`git diff {Scanned-Commit} --name-status` plus untracked files) against the files examined in Steps 3–4. If some were not covered: "{N} changed files were not covered by fix-induced analysis — run `/speckit.ripple.scan --diff` to scan them." If the report has no `**Scanned-Commit**` header (pre-1.1.0 scan), skip this warning — the change set since the scan cannot be reconstructed.
+- **Coverage warning**: compare the files changed since the scan (`git diff {Scanned-Commit} --name-status` plus untracked files — leaving out `FEATURE_DIR` and `.specify/`, which hold Spec Kit artifacts such as the report itself, not implementation) against the files examined in Steps 3–4. If some were not covered: "{N} changed files were not covered by fix-induced analysis — run `/speckit.ripple.scan --diff` to scan them." If the report has no `**Scanned-Commit**` header (pre-1.1.0 scan), skip this warning — the change set since the scan cannot be reconstructed.
 
 ## Rules
 
