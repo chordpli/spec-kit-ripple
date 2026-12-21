@@ -22,6 +22,18 @@ jobs:
         with:
           python-version: "3.12"
       # One suite covers both snapshot scripts: bash on Linux and macOS,
-      # PowerShell wherever pwsh or powershell is on PATH (all three runners).
+      # PowerShell 7 (pwsh) on all three runners.
       - name: Run tests
         run: python -m unittest discover -s tests -v
+      # macOS ships bash 3.2 as /bin/bash; PATH may resolve to a newer one.
+      - name: Run tests with the system bash 3.2
+        if: runner.os == 'macOS'
+        run: python -m unittest discover -s tests -v
+        env:
+          RIPPLE_TEST_BASH: /bin/bash
+      # The commands tell agents to use `powershell` when pwsh is missing.
+      - name: Run tests with Windows PowerShell 5.1
+        if: runner.os == 'Windows'
+        run: python -m unittest discover -s tests -v
+        env:
+          RIPPLE_TEST_POWERSHELL: powershell

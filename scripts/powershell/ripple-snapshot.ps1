@@ -12,7 +12,11 @@
     built in a temporary index, so the only thing written to the repository is
     unreferenced objects in the object database (git prunes those on its own
     schedule; a pruned snapshot is reported as "valid": false, never silently).
-    If the working tree cannot be snapshotted the script fails; it does not guess.
+    If anything git is asked to do fails, the script fails; it does not guess.
+
+    The snapshot is what `git add -A` would stage: ignored files are left out,
+    files marked assume-unchanged or skip-worktree keep their indexed content,
+    and a submodule is recorded as the commit it has checked out.
 
     Same contract as scripts/bash/ripple-snapshot.sh — see that file for the
     output shape. tests/test_snapshot.py runs one suite against both.
@@ -25,17 +29,19 @@
     previous run, or a commit).
 
 .PARAMETER FeatureDir
-    Spec Kit feature directory — excluded from every listing.
+    Spec Kit feature directory — excluded from every listing. Absolute, or
+    relative to the repository root.
 
 .PARAMETER Exclude
-    Extra repo-relative paths to exclude.
+    Extra repo-relative paths to exclude. Pass several as one comma-separated
+    value (-Exclude a,b); PowerShell does not accept a repeated parameter.
 
 .PARAMETER Json
     Accepted for symmetry with Spec Kit scripts; output is always JSON.
 
 .NOTES
     Exit codes: 0 ok, 1 usage, 2 no baseline, 3 not a git repository,
-    4 working tree could not be snapshotted.
+    4 git could not snapshot or diff the working tree.
 #>
 [CmdletBinding()]
 param(
@@ -49,12 +55,27 @@ param(
 # Native stderr must not become a terminating error (Windows PowerShell 5.1
 # wraps it in ErrorRecords); every git call is checked through $LASTEXITCODE.
 $ErrorActionPreference = 'Continue'
-try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
-$OutputEncoding = [System.Text.Encoding]::UTF8
+
+# git writes UTF-8. Read it as UTF-8 (without a byte-order mark, which Windows
+# PowerShell would otherwise put in front of the output), and put the console
+# back the way it was on the way out: the code page is shared with the caller.
+$script:PreviousConsoleEncoding = $null
+try {
+    $script:PreviousConsoleEncoding = [Console]::OutputEncoding
+    [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
+}
+catch { $script:PreviousConsoleEncoding = $null }
+
+function Restore-Console {
+    if ($null -ne $script:PreviousConsoleEncoding) {
+        try { [Console]::OutputEncoding = $script:PreviousConsoleEncoding } catch { }
+    }
+}
 
 function Stop-Script {
     param([string]$Message, [int]$Code = 1)
     [Console]::Error.WriteLine("ERROR: $Message")
+    Restore-Console
     exit $Code
 }
 
@@ -103,8 +124,11 @@ if ($FeatureDir) {
         }
         $feature = Invoke-Git @('-C', $FeatureDir, 'rev-parse', '--show-prefix')
     }
+    elseif (@($feature.Split('/')) -contains '..') {
+        Stop-Script "--feature-dir is outside the repository: $FeatureDir"
+    }
     $feature = $feature.TrimEnd('/')
-    if ($feature.StartsWith('./')) { $feature = $feature.Substring(2) }
+    if ($feature.StartsWith('./', [System.StringComparison]::Ordinal)) { $feature = $feature.Substring(2) }
     if ($feature) { $excludes.Add($feature) }
 }
 
@@ -140,8 +164,8 @@ if ($script:GitExit -ne 0 -or -not $baseSha) {
 
 # --- snapshot of the working tree --------------------------------------------
 # A copy of the real index keeps git's stat cache, so only files that actually
-# changed are re-hashed. `git add -A` honours .gitignore, exactly like
-# `git ls-files --others --exclude-standard`.
+# changed are re-hashed. core.splitIndex is switched off for the copy: with it
+# on, git would drop a new shared-index file into the real .git directory.
 $tempDir = Join-Path ([System.IO.Path]::GetTempPath()) ('ripple-snapshot-' + [System.Guid]::NewGuid().ToString('N'))
 $null = New-Item -ItemType Directory -Path $tempDir -Force
 $tempIndex = Join-Path $tempDir 'index'
@@ -154,12 +178,12 @@ try {
         Copy-Item -LiteralPath $realIndex -Destination $tempIndex
     }
     $env:GIT_INDEX_FILE = $tempIndex
-    $addOutput = & git add -A -- . 2>&1
+    $addOutput = & git -c core.splitIndex=false add -A -- . 2>&1
     if ($LASTEXITCODE -ne 0) {
         $snapshotError = (@($addOutput) | ForEach-Object { "$_" }) -join ' '
     }
     else {
-        $snapshot = Invoke-Git @('write-tree')
+        $snapshot = Invoke-Git @('-c', 'core.splitIndex=false', 'write-tree')
         if ($script:GitExit -ne 0 -or -not $snapshot) {
             $snapshot = ''
             $snapshotError = 'git write-tree failed'
@@ -174,12 +198,16 @@ finally {
 if (-not $snapshot) { Stop-Script "could not snapshot the working tree: $snapshotError" 4 }
 
 # --- listings ----------------------------------------------------------------
+# Every git call here is checked, so a git failure can never be read as
+# "nothing changed".
+#
 # "Everything in the snapshot that differs from <From>". Tree-to-tree, so
 # untracked files are included. Rename/copy records carry two paths (old, new).
 function Get-Changes {
     param([string]$From)
     $arguments = @('-c', 'core.quotePath=false', 'diff', '--name-status', '-z', '-M', '-C', $From, $snapshot, '--') + $pathspec
     $raw = Invoke-Git $arguments
+    if ($script:GitExit -ne 0) { Stop-Script "git could not diff $From against the snapshot" 4 }
     $tokens = @()
     if ($raw) { $tokens = @($raw.Split([char]0)) }
     $changes = New-Object System.Collections.Generic.List[object]
@@ -205,10 +233,11 @@ function Get-Changes {
 function Get-Binary {
     $arguments = @('-c', 'core.quotePath=false', 'diff', '--numstat', '-z', '--no-renames', $baseSha, $snapshot, '--') + $pathspec
     $raw = Invoke-Git $arguments
+    if ($script:GitExit -ne 0) { Stop-Script "git could not diff $baseSha against the snapshot" 4 }
     $binary = New-Object System.Collections.Generic.List[string]
     if ($raw) {
         foreach ($record in $raw.Split([char]0)) {
-            if ($record.StartsWith("-`t-`t")) { $binary.Add($record.Substring(4)) }
+            if ($record.StartsWith("-`t-`t", [System.StringComparison]::Ordinal)) { $binary.Add($record.Substring(4)) }
         }
     }
     return $binary.ToArray()
@@ -238,4 +267,9 @@ $result = [ordered]@{
     since      = $sinceResult
 }
 
-$result | ConvertTo-Json -Depth 6 -Compress
+# Escape everything outside ASCII so the bytes on stdout mean the same thing
+# whatever code page the caller reads them with.
+$json = $result | ConvertTo-Json -Depth 6 -Compress
+$json = [regex]::Replace($json, '[^\x00-\x7F]', { param($match) '\u{0:x4}' -f [int][char]$match.Value })
+[Console]::Out.Write($json + "`n")
+Restore-Console

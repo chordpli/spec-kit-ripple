@@ -5,11 +5,15 @@ POSIX, PowerShell where `pwsh` or `powershell` exists), so the two scripts are
 held to the same contract.
 
     python -m unittest discover -s tests -v
+
+RIPPLE_TEST_BASH and RIPPLE_TEST_POWERSHELL choose the interpreter, e.g.
+`/bin/bash` (3.2 on macOS) or `powershell` (Windows PowerShell 5.1).
 """
 
 import json
 import os
 import shutil
+import stat
 import subprocess
 import tempfile
 import unittest
@@ -33,9 +37,11 @@ PS_FLAGS = {
 
 def implementations():
     found = {}
-    if os.name != "nt" and shutil.which("bash"):
-        found["bash"] = ["bash", str(BASH_SCRIPT)]
-    shell = shutil.which("pwsh") or shutil.which("powershell")
+    bash = os.environ.get("RIPPLE_TEST_BASH") or "bash"
+    if os.name != "nt" and shutil.which(bash):
+        found["bash"] = [bash, str(BASH_SCRIPT)]
+    shell = os.environ.get("RIPPLE_TEST_POWERSHELL")
+    shell = shutil.which(shell) if shell else shutil.which("pwsh") or shutil.which("powershell")
     if shell:
         found["powershell"] = [shell, "-NoProfile", "-NonInteractive", "-File", str(PS_SCRIPT)]
     return found
@@ -171,7 +177,14 @@ class SnapshotContract:
     def test_feature_dir_outside_the_repository_is_rejected(self):
         with tempfile.TemporaryDirectory() as elsewhere:
             done = self.run_script("--feature-dir", str(Path(elsewhere).resolve()))
-        self.assertNotEqual(done.returncode, 0)
+        self.assertEqual(done.returncode, 1)
+        self.assertEqual(done.stdout.strip(), "")
+
+    def test_relative_feature_dir_may_not_climb_out(self):
+        """git rejects such a pathspec; that must not come back as "no changes"."""
+        self.implement()
+        done = self.run_script("--feature-dir", "../elsewhere")
+        self.assertEqual(done.returncode, 1)
         self.assertEqual(done.stdout.strip(), "")
 
     def test_baseline_is_the_merge_base_with_the_detected_branch(self):
@@ -224,7 +237,10 @@ class SnapshotContract:
     def test_runs_from_a_subdirectory(self):
         self.implement()
         out = self.snapshot("--feature-dir", FEATURE, cwd=self.repo / "src")
-        self.assertIn("src/edit.txt", self.by_path(out["change_set"]))
+        changes = self.by_path(out["change_set"])
+        self.assertIn("src/edit.txt", changes)
+        self.assertNotIn(f"{FEATURE}/tasks.md", changes)
+        self.assertNotIn(".specify/scripts/tool.sh", changes)
 
     # -- snapshot -------------------------------------------------------------
 
@@ -254,7 +270,56 @@ class SnapshotContract:
         write(self.repo, ".gitignore", "build/\n")
         write(self.repo, "build/output.bin", "ignored\n")
         out = self.snapshot()
-        self.assertNotIn("build/output.bin", self.by_path(out["change_set"]))
+        changes = self.by_path(out["change_set"])
+        self.assertEqual(changes[".gitignore"]["status"], "A")
+        self.assertNotIn("build/output.bin", changes)
+
+    def test_extra_excludes(self):
+        write(self.repo, "vendor/lib.txt")
+        write(self.repo, "src/real.txt")
+        out = self.snapshot("--exclude", "vendor")
+        changes = self.by_path(out["change_set"])
+        self.assertNotIn("vendor/lib.txt", changes)
+        self.assertIn("src/real.txt", changes)
+        self.assertIn("vendor", out["excluded"])
+
+    def git_dir_listing(self):
+        """Every file under .git except the object store, with the index bytes."""
+        git_dir = self.repo / ".git"
+        files = sorted(
+            str(path.relative_to(git_dir)).replace(os.sep, "/")
+            for path in git_dir.rglob("*")
+            if path.is_file() and "objects" not in path.relative_to(git_dir).parts
+        )
+        return files, (git_dir / "index").read_bytes()
+
+    def test_nothing_is_left_in_the_git_directory(self):
+        self.implement()
+        before = self.git_dir_listing()
+        self.snapshot("--feature-dir", FEATURE)
+        self.assertEqual(self.git_dir_listing(), before)
+
+    def test_split_index_repository_gains_no_shared_index(self):
+        git(self.repo, "update-index", "--split-index")
+        self.implement()
+        before = self.git_dir_listing()
+        out = self.snapshot("--feature-dir", FEATURE)
+        self.assertEqual(self.git_dir_listing(), before)
+        self.assertIn("src/untracked.txt", self.by_path(out["change_set"]))
+
+    @unittest.skipIf(os.name == "nt", "POSIX permissions")
+    def test_unreadable_file_fails_instead_of_guessing(self):
+        if os.geteuid() == 0:
+            self.skipTest("root reads everything")
+        write(self.repo, "src/secret.txt", "cannot read\n")
+        target = self.repo / "src/secret.txt"
+        target.chmod(0)
+        try:
+            done = self.run_script()
+        finally:
+            target.chmod(stat.S_IRUSR | stat.S_IWUSR)
+        self.assertEqual(done.returncode, 4)
+        self.assertEqual(done.stdout.strip(), "")
 
     # -- incremental ----------------------------------------------------------
 
@@ -339,6 +404,13 @@ class SnapshotContract:
         changes = self.by_path(out["change_set"])
         for name in names:
             self.assertIn(name, changes)
+
+    @unittest.skipIf(os.name == "nt", "NTFS forbids control characters in names")
+    def test_control_characters_in_a_path_survive_json(self):
+        name = "src/bell\x07and\x01soh.txt"
+        write(self.repo, name)
+        out = self.snapshot()
+        self.assertIn(name, self.by_path(out["change_set"]))
 
     def test_feature_dir_with_pathspec_metacharacters(self):
         feature = "specs/002-[draft]*"

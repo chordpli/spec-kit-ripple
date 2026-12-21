@@ -10,7 +10,11 @@
 # built in a temporary index, so the only thing written to the repository is
 # unreferenced objects in the object database (git prunes those on its own
 # schedule; a pruned snapshot is reported as "valid": false, never silently).
-# If the working tree cannot be snapshotted the script fails; it does not guess.
+# If anything git is asked to do fails, the script fails; it does not guess.
+#
+# The snapshot is what `git add -A` would stage: ignored files are left out,
+# files marked assume-unchanged or skip-worktree keep their indexed content,
+# and a submodule is recorded as the commit it has checked out.
 #
 # Usage:
 #   ripple-snapshot.sh [--base <ref>] [--since <tree-ish>]
@@ -19,20 +23,21 @@
 #   --base <ref>         Compare against <ref> instead of the detected base branch
 #   --since <tree-ish>   Also list what changed since an earlier snapshot
 #                        (a "snapshot" value from a previous run, or a commit)
-#   --feature-dir <dir>  Spec Kit feature directory — excluded from every listing
+#   --feature-dir <dir>  Spec Kit feature directory — excluded from every listing.
+#                        Absolute, or relative to the repository root
 #   --exclude <path>     Extra repo-relative path to exclude (repeatable)
 #   --json               Accepted for symmetry with Spec Kit scripts; output is
 #                        always JSON
 #
 # Exit codes: 0 ok · 1 usage · 2 no baseline · 3 not a git repository ·
-#             4 working tree could not be snapshotted
+#             4 git could not snapshot or diff the working tree
 #
 # Output:
 #   {
 #     "repo_root": "...", "branch": "...", "head": "<sha>",
 #     "base_ref": "origin/main", "base": "<sha>",
 #     "snapshot": "<tree sha>",
-#     "excluded": ["specs/001-x", ".specify"],
+#     "excluded": [".specify", "specs/001-x"],
 #     "change_set": [{"status": "M", "path": "..."},
 #                    {"status": "R", "path": "new", "old_path": "old"}],
 #     "binary": ["path", ...],
@@ -68,13 +73,21 @@ while [ $# -gt 0 ]; do
     shift
 done
 
+# JSON string body. Backslash, quote and every control character are escaped,
+# so any path git can report survives the round trip.
 json_escape() {
-    local s=$1
+    local s=$1 code char
     s=${s//\\/\\\\}
     s=${s//\"/\\\"}
-    s=${s//$'\n'/\\n}
-    s=${s//$'\r'/\\r}
-    s=${s//$'\t'/\\t}
+    if [[ $s == *[[:cntrl:]]* ]]; then
+        s=${s//$'\n'/\\n}
+        s=${s//$'\r'/\\r}
+        s=${s//$'\t'/\\t}
+        for code in 1 2 3 4 5 6 7 8 11 12 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31; do
+            printf -v char "\\$(printf '%03o' "$code")"
+            s=${s//"$char"/$(printf '\\u%04x' "$code")}
+        done
+    fi
     printf '%s' "$s"
 }
 
@@ -98,6 +111,9 @@ if [ -n "$feature_dir" ]; then
             feature_top=$(git -C "$feature_dir" rev-parse --show-toplevel 2>/dev/null) || feature_top=""
             [ "$feature_top" = "$repo_root" ] || die "--feature-dir is outside the repository: $feature_dir"
             feature_dir=$(git -C "$feature_dir" rev-parse --show-prefix)
+            ;;
+        ..|../*|*/..|*/../*)
+            die "--feature-dir is outside the repository: $feature_dir"
             ;;
     esac
     feature_dir=${feature_dir%/}
@@ -139,19 +155,23 @@ base=$(git merge-base HEAD "$base_ref" 2>/dev/null) || base=""
 
 # --- snapshot of the working tree --------------------------------------------
 # A copy of the real index keeps git's stat cache, so only files that actually
-# changed are re-hashed. `git add -A` honours .gitignore, exactly like
-# `git ls-files --others --exclude-standard`.
+# changed are re-hashed. core.splitIndex is switched off for the copy: with it
+# on, git would drop a new shared-index file into the real .git directory.
 tmpdir=$(mktemp -d 2>/dev/null || mktemp -d -t ripple-snapshot) || die "cannot create a temporary directory" 4
 trap 'rm -rf "$tmpdir"' EXIT
+trap 'exit 130' INT TERM HUP
 
 real_index=$(git rev-parse --git-path index)
 [ -f "$real_index" ] && cp "$real_index" "$tmpdir/index"
-add_error=$(GIT_INDEX_FILE="$tmpdir/index" git add -A -- . 2>&1 >/dev/null) \
-    || die "could not snapshot the working tree: $add_error" 4
-snapshot=$(GIT_INDEX_FILE="$tmpdir/index" git write-tree 2>&1) \
-    || die "could not snapshot the working tree: $snapshot" 4
+GIT_INDEX_FILE="$tmpdir/index" git -c core.splitIndex=false add -A -- . >/dev/null 2>"$tmpdir/err" \
+    || die "could not snapshot the working tree: $(cat "$tmpdir/err")" 4
+snapshot=$(GIT_INDEX_FILE="$tmpdir/index" git -c core.splitIndex=false write-tree 2>"$tmpdir/err") \
+    || die "could not snapshot the working tree: $(cat "$tmpdir/err")" 4
 
 # --- listings ----------------------------------------------------------------
+# Each listing runs git into a file first and checks its exit status, so a git
+# failure can never be read as "nothing changed".
+
 # Reads NUL-separated `--name-status -z` records on stdin and prints JSON
 # objects. Rename/copy records carry two paths (old, new).
 emit_changes() {
@@ -175,14 +195,16 @@ emit_changes() {
     return 0
 }
 
-# Prints the JSON array body for "everything in the snapshot that differs
-# from <from>". Tree-to-tree, so untracked files are included.
+# JSON array body for "everything in the snapshot that differs from <from>".
+# Tree-to-tree, so untracked files are included.
 list_changes() {
-    git diff --name-status -z -M -C "$1" "$snapshot" -- "${pathspec[@]}" | emit_changes
+    git diff --name-status -z -M -C "$1" "$snapshot" -- "${pathspec[@]}" >"$tmpdir/out" 2>"$tmpdir/err" || return 1
+    emit_changes <"$tmpdir/out"
 }
 
 list_binary() {
     local first=1 record
+    git diff --numstat -z --no-renames "$base" "$snapshot" -- "${pathspec[@]}" >"$tmpdir/out" 2>"$tmpdir/err" || return 1
     while IFS= read -r -d '' record; do
         case $record in
             $'-\t-\t'*)
@@ -190,39 +212,31 @@ list_binary() {
                 printf '"%s"' "$(json_escape "${record#$'-\t-\t'}")"
                 ;;
         esac
-    done < <(git diff --numstat -z --no-renames "$base" "$snapshot" -- "${pathspec[@]}")
+    done <"$tmpdir/out"
     return 0
 }
 
-# --- output ------------------------------------------------------------------
-printf '{'
-printf '"repo_root":"%s",' "$(json_escape "$repo_root")"
-printf '"branch":"%s",' "$(json_escape "$branch")"
-printf '"head":"%s",' "$head"
-printf '"base_ref":"%s",' "$(json_escape "$base_ref")"
-printf '"base":"%s",' "$base"
-printf '"snapshot":"%s",' "$snapshot"
+change_set=$(list_changes "$base") || die "git could not diff $base against the snapshot: $(cat "$tmpdir/err")" 4
+binary=$(list_binary) || die "git could not diff $base against the snapshot: $(cat "$tmpdir/err")" 4
 
-printf '"excluded":['
-first=1
-for e in "${excludes[@]}"; do
-    if [ "$first" -eq 1 ]; then first=0; else printf ','; fi
-    printf '"%s"' "$(json_escape "$e")"
-done
-printf '],'
-
-printf '"change_set":[%s],' "$(list_changes "$base")"
-printf '"binary":[%s],' "$(list_binary)"
-
-if [ -z "$since_arg" ]; then
-    printf '"since":null'
-else
+since_json="null"
+if [ -n "$since_arg" ]; then
     since_tree=$(git rev-parse --verify --quiet "$since_arg^{tree}" 2>/dev/null) || since_tree=""
-    printf '"since":{"ref":"%s",' "$(json_escape "$since_arg")"
     if [ -n "$since_tree" ]; then
-        printf '"valid":true,"changed":[%s]}' "$(list_changes "$since_tree")"
+        changed=$(list_changes "$since_tree") || die "git could not diff $since_arg against the snapshot: $(cat "$tmpdir/err")" 4
+        since_json=$(printf '{"ref":"%s","valid":true,"changed":[%s]}' "$(json_escape "$since_arg")" "$changed")
     else
-        printf '"valid":false,"changed":[]}'
+        since_json=$(printf '{"ref":"%s","valid":false,"changed":[]}' "$(json_escape "$since_arg")")
     fi
 fi
-printf '}\n'
+
+excluded=""
+for e in "${excludes[@]}"; do
+    excluded="$excluded${excluded:+,}\"$(json_escape "$e")\""
+done
+
+# --- output ------------------------------------------------------------------
+printf '{"repo_root":"%s","branch":"%s","head":"%s","base_ref":"%s","base":"%s","snapshot":"%s","excluded":[%s],"change_set":[%s],"binary":[%s],"since":%s}\n' \
+    "$(json_escape "$repo_root")" "$(json_escape "$branch")" "$head" \
+    "$(json_escape "$base_ref")" "$base" "$snapshot" \
+    "$excluded" "$change_set" "$binary" "$since_json"

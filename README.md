@@ -104,7 +104,7 @@ Analyze implementation for untested side effects.
 
 The baseline is detected automatically (remote default branch, then `origin/main`/`origin/master`/`origin/develop`, then local `main`/`master`); use `--base <ref>` to override. The scan diffs the **working tree** against the baseline, so uncommitted implementation changes are included.
 
-Baseline, change set and snapshot are computed by a bundled script (`scripts/bash/ripple-snapshot.sh`, `scripts/powershell/ripple-snapshot.ps1`) rather than inferred by the agent. Each scan records a snapshot of the working tree as a git tree object (`Scanned-Tree` in the report header), and `--diff` compares against that snapshot — so an incremental scan sees only what changed since the last scan even when nothing has been committed in between. The script does not touch your working tree, index or refs; the feature directory and `.specify/` are left out of the analysis.
+Baseline, change set and snapshot are computed by a bundled script (`scripts/bash/ripple-snapshot.sh`, `scripts/powershell/ripple-snapshot.ps1`) rather than inferred by the agent. Each scan records a snapshot of the working tree as a git tree object (`Scanned-Tree` in the report header), and `--diff` compares against that snapshot — so an incremental scan sees only what changed since the last scan even when nothing has been committed in between. The script does not touch your working tree, index or refs; the feature directory and `.specify/` are left out of the analysis. A snapshot is what `git add -A` would stage, written as loose objects that git prunes on its own schedule — in a repository with large changing files (or Git LFS) each scan stores a copy of what changed.
 
 **Produces**: `specs/{feature}/ripple-report.md`
 
@@ -228,6 +228,7 @@ Ripple reads the full diff plus blast radius files. Larger change sets consume m
 | "Run `/speckit.ripple.scan` first" | Scan must run before resolve or check |
 | No findings generated | Confirm the implementation exists on disk and there are committed/staged/unstaged/untracked changes vs. the base branch; if your default branch isn't `main`/`master`/`develop`, pass `--base <ref>` |
 | Prerequisite script not found (`.specify/extensions/ripple/scripts/...`, or a bare `scripts/...` path) | Ripple 1.1.0 resolves the script to the wrong place on Spec Kit 0.12.6 and later, and on some older CLIs. Upgrade to Ripple 1.1.1 |
+| PowerShell refuses to run the snapshot script ("running scripts is disabled on this system") | Windows PowerShell's default execution policy. Install PowerShell 7 (`pwsh`), or allow local scripts for your user; until then the agent uses plain git commands and `--diff` runs as a full scan |
 | Command not available | Check `specify extension list`, restart agent session, reinstall |
 
 ## Requirements

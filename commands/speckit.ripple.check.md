@@ -47,21 +47,21 @@ Run `{SCRIPT}` from the repository root and parse `FEATURE_DIR` from the JSON ou
 
 If `ripple-report.md` is missing, abort with: "Run `/speckit.ripple.scan` first."
 
-Then establish **what changed since the scan**. The report header records the scan's working-tree snapshot as `**Scanned-Tree**` (a report written by Ripple 1.1.x has only `**Scanned-Commit**` — use that commit instead; it over-reports, which is safe). Call that value the anchor and run, from the repository root:
+Then establish **what changed since the scan**. Take the **anchor** from the report header: its `**Scanned-Tree**` value when that is a SHA; otherwise its `**Scanned-Commit**` (a report written by Ripple 1.1.x has only this, and a scan that could not snapshot records `Scanned-Tree: unavailable`) — a commit anchor over-reports, since everything that was uncommitted at that scan counts as changed, which is safe. Take **BASE** from the header's `**Baseline**` line — passing it means the script does not have to detect a base branch again. From the repository root run:
 
 ```bash
-bash .specify/extensions/ripple/scripts/bash/ripple-snapshot.sh --feature-dir "{FEATURE_DIR}" --since {anchor}
+bash .specify/extensions/ripple/scripts/bash/ripple-snapshot.sh --feature-dir "{FEATURE_DIR}" --since {anchor} --base {BASE}
 ```
 
 On Windows:
 
 ```powershell
-pwsh -NoProfile -File .specify/extensions/ripple/scripts/powershell/ripple-snapshot.ps1 -FeatureDir "{FEATURE_DIR}" -Since {anchor}
+pwsh -NoProfile -File .specify/extensions/ripple/scripts/powershell/ripple-snapshot.ps1 -FeatureDir "{FEATURE_DIR}" -Since {anchor} -Base {BASE}
 ```
 
 (`powershell` in place of `pwsh` when PowerShell 7 is not installed.) From its JSON output keep `snapshot` — the working tree as it is now, **NOW** below — and `since.changed`, the files whose content differs between the scan and now.
 
-The diff since the scan is **unavailable** when the report has no anchor (a pre-1.1.0 scan, or `Scanned-Tree: unavailable`), when `since.valid` is `false` (the object was pruned or rebased away), or when the script cannot run. In that case skip the steps below that depend on it — they say so — and state in the report that verdicts were judged from the current code alone.
+The diff since the scan is **unavailable** when the report has no anchor (a pre-1.1.0 scan), when `since.valid` is `false` (the object was pruned or rebased away), or when the script cannot run or exits with a non-zero code (show its error message). In that case skip the steps below that depend on it — they say so — and state in the report that verdicts were judged from the current code alone.
 
 This command never rewrites `Scanned-Tree`: a later `/speckit.ripple.scan --diff` must still see every change made since the last scan.
 
@@ -86,7 +86,7 @@ Apply the user's filter if provided (severity or specific IDs).
 For each finding in scope:
 
 1. **Read the current file** at the referenced path and locate the referenced **symbol** — line numbers may have drifted since the scan; the symbol anchor is authoritative.
-2. **See what changed since the scan**: if the file is in `since.changed`, `git diff {anchor} {NOW} -- {path}` shows exactly how it evolved since the scan — the fix, without the original implementation mixed in. If the diff since the scan is unavailable (Step 1), skip this and judge from the current code and the finding's description. Judge from the current code, not the diff alone.
+2. **See what changed since the scan**: if the file is in `since.changed`, `git diff {anchor} {NOW} -- {path}` shows exactly how it evolved since the scan — the fix, without the original implementation mixed in. A file renamed since the scan appears there under its new `path` with the finding's path as `old_path`; follow it and pass both paths to the diff. If the diff since the scan is unavailable (Step 1), skip this and judge from the current code and the finding's description. Judge from the current code, not the diff alone.
 3. **Evaluate resolution**:
 
 | Verdict | Condition | New Status |

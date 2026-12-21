@@ -68,7 +68,7 @@ On Windows:
 pwsh -NoProfile -File .specify/extensions/ripple/scripts/powershell/ripple-snapshot.ps1 -FeatureDir "{FEATURE_DIR}"
 ```
 
-(`powershell` in place of `pwsh` when PowerShell 7 is not installed.) Add `--base <ref>` / `-Base <ref>` when the user passed `--base`.
+(`powershell` in place of `pwsh` when PowerShell 7 is not installed.) Add `--base <ref>` / `-Base <ref>` when the user passed `--base`. In `--diff` mode add the arguments described in 2b to this same command — run the script **once**, so that `change_set`, `since.changed` and `snapshot` all describe the same tree.
 
 The script prints one JSON object:
 
@@ -88,11 +88,12 @@ The feature directory (`spec.md`, `plan.md`, `tasks.md` — and `ripple-report.m
 **Guards**:
 
 - The script exits with code 2 (no baseline): ABORT with its message — "could not determine a baseline … Re-run with `--base <ref>`." Never analyze without a before-state.
+- The script exits with any other non-zero code (1 bad argument, 3 not a git repository, 4 git could not snapshot or diff): show its error message, then take the manual path below. An exit code is never an empty change set.
 - `change_set` is empty: STOP and report: "No changes detected relative to {BASE}. Confirm you are on the feature branch and the implementation exists on disk." Do NOT generate a report from an empty diff.
 
 Cross-reference the change set with `tasks.md` to understand the **intent** behind each change.
 
-**If the script cannot run** (it is not installed at that path, or neither bash nor PowerShell is available), establish the same facts by hand and say so in the report:
+**If the script cannot run** — it is not installed at that path, neither bash nor PowerShell is available, PowerShell refuses to run scripts (execution policy), or it failed as described above — establish the same facts by hand and say so in the report:
 
 1. **FEATURE_REL** = `FEATURE_DIR` as a path relative to the repository root (e.g. `specs/001-photo-upload`).
 2. Base ref: `--base <ref>` if given; else `git symbolic-ref --quiet --short refs/remotes/origin/HEAD`; else the first of `origin/main`, `origin/master`, `origin/develop`, `main`, `master` that `git rev-parse --verify --quiet <ref>` confirms. BASE = `git merge-base HEAD <ref>`. No ref, or no merge base: ABORT as above.
@@ -111,11 +112,12 @@ Cross-reference the change set with `tasks.md` to understand the **intent** behi
 
 An incremental scan anchors on the snapshot the previous scan recorded, not on a commit: the implementation is usually uncommitted, so HEAD does not move between scans and a commit cannot tell what changed since the last one.
 
-1. Take the anchor from the previous report: its `**Scanned-Tree**` value. A report written by Ripple 1.1.x has only `**Scanned-Commit**` — use that commit; it over-reports (everything that was uncommitted at that scan counts as changed), which is safe. If there is no previous report, neither header, or `Scanned-Tree` is `unavailable`, run a full scan and note why in the report.
-2. Run the script again with `--since {anchor}` (`-Since {anchor}`). If `since.valid` is `false`, the object no longer exists (pruned, or rebased away): run a full scan and note why in the report.
-3. The incremental set is `since.changed` — the files whose content differs between that snapshot and now.
-4. Analyze only files present in BOTH `change_set` AND `since.changed`. If that intersection is empty — nothing changed, or everything that changed has gone back to its baseline state — report: "No changes to analyze since last scan ({short anchor}). Run without `--diff` for a full re-scan." and stop. Never merge an empty analysis into the report.
-5. Carry over all other findings from the previous report unchanged.
+1. Take the **anchor** from the previous report: its `**Scanned-Tree**` value when that is a SHA; otherwise its `**Scanned-Commit**` (a report written by Ripple 1.1.x has only this, and a scan that could not snapshot records `Scanned-Tree: unavailable`) — a commit anchor over-reports, since everything that was uncommitted at that scan counts as changed, which is safe. If there is no previous report, or it has neither header, run a full scan and note why in the report.
+2. Add `--since {anchor}` (`-Since {anchor}`) to the command in 2a. Unless the user passed `--base`, also add `--base {base_ref}` (`-Base {base_ref}`) with the base branch named in the previous report's `**Baseline**` line, so this scan measures against the same branch as the last one.
+3. If `since.valid` is `false`, the anchor object no longer exists (pruned, or rebased away): continue as a full scan and note why in the report.
+4. The incremental set is `since.changed` — the files whose content differs between that snapshot and now.
+5. Analyze only files present in BOTH `change_set` AND `since.changed`. If that intersection is empty — nothing changed, or everything that changed has gone back to its baseline state — report: "No changes to analyze since last scan ({short anchor}). Run without `--diff` for a full re-scan." and stop. Never merge an empty analysis into the report.
+6. Carry over all other findings from the previous report unchanged.
 
 #### 2c: Identify the Blast Radius
 
@@ -310,7 +312,7 @@ For the header's `**Branch**` field, use `git rev-parse --abbrev-ref HEAD`; if i
 # Ripple Report: {Feature Name}
 
 **Branch**: `{branch}` | **Scanned**: {datetime}
-**Baseline**: `{BASE short hash}` (branch point from {base branch})
+**Baseline**: `{BASE — full SHA}` (branch point from `{base_ref}`)
 **Scanned-Commit**: `{full HEAD SHA at scan time}`
 **Scanned-Tree**: `{SNAPSHOT — the full tree SHA from Step 2a, or "unavailable"}`
 **Change Set**: {N} files changed | **Blast Radius**: {M} dependents checked
