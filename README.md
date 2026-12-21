@@ -170,7 +170,7 @@ The hook fires after *every* `/speckit.implement` run — including the one that
 Merge with confidence
 ```
 
-Spec Kit's core workflow goes from `/speckit.implement` directly to merge. This extension inserts a feedback loop after implementation: scan for side effects, decide how to fix them, verify the fixes, and repeat until findings stabilize.
+Spec Kit's core workflow goes from `/speckit.implement` directly to merge. This extension inserts a feedback loop after implementation: scan for side effects, decide how to fix them, verify the fixes, and repeat until nothing awaits action.
 
 ## Artifacts
 
@@ -185,7 +185,7 @@ Spec Kit's core workflow goes from `/speckit.implement` directly to merge. This 
 |-------|---------|
 | **CRITICAL** | Could cause data loss, security breach, or system outage in production |
 | **WARNING** | Likely to cause bugs, degraded performance, or operational issues |
-| **INFO** | Potential concern worth reviewing — may be intentional or low-risk |
+| **INFO** | A real side effect whose blast radius is trivial or already guarded — worth knowing, may be intentional |
 
 ## Complementary Perspectives
 

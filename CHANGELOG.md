@@ -11,10 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Prerequisite script path: since Spec Kit 0.12.6 a bare `scripts/...` in an extension command's `scripts:` frontmatter resolves to the extension's own directory (`.specify/extensions/ripple/scripts/`), which Ripple does not ship, so `{SCRIPT}` pointed at a missing file in all three commands. Some older CLIs (0.4.0 among them) left the bare path unrewritten, which was just as wrong. The frontmatter now uses `../../scripts/...`, which resolves to Spec Kit's core scripts on old and new CLIs alike; the inline fallback also covers a substituted path that does not exist
 - `scan` analyzed Spec Kit's own artifacts as implementation: the feature directory (including `ripple-report.md` and `ripple-fixes.md`, which Ripple writes) and `.specify/` are now excluded from the change set, the `--diff` incremental set, and `check`'s coverage warning. Previously the report's presence kept the incremental set from ever being empty
-- `scan` severity rule contradicted Step 4 ("will likely break production" vs. worst-case impact if real); the rule now matches the impact-if-real definition, with doubt expressed only through `Confidence`
+- `scan` severity rule contradicted Step 4 ("will likely break production" vs. worst-case impact if real); the rule now matches the impact-if-real definition, with doubt expressed only through `Confidence`. The INFO definition no longer reads as a marker of uncertainty
+- `scan --diff` stops when nothing is left to analyze after intersecting with the change set, instead of merging an empty analysis
 - `resolve` Resolution History: the `Resolved` column is renamed `Planned` (the command never resolves a finding) and the undefined `Skipped` column becomes `Deferred`; a pre-1.1.1 table has its header row rewritten in place, with a note that its older rows carry the old `Skipped` count
 - `resolve` no longer announces "Fix plans saved" when the session recorded none, and no longer prints implementation guidance for a finding whose risk was accepted
-- README: the fix-induced example showed severity counts falling, contradicting the cumulative `Findings` line; it now shows findings awaiting action per pass. Installation no longer says the catalog listing is pending
+- README: the fix-induced example showed severity counts falling, contradicting the cumulative `Findings` line; it now shows findings awaiting action per pass. Installation no longer says the catalog listing is pending. Troubleshooting covers the 1.1.0 script-path error
 
 ### Added
 

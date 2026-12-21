@@ -102,7 +102,7 @@ Cross-reference the change set with `tasks.md` to understand the **intent** behi
 3. Incremental set = `git diff --name-status -M -C {sha}` plus `git ls-files --others --exclude-standard`, both with the exclude pathspecs from 2b (untracked files are invisible to `git diff` — include them so new files created since the last scan survive the intersection below). This is immune to rebase/amend timestamp rewrites and sees uncommitted edits. Files committed unchanged since the last scan may re-appear; re-analyzing them is safe — missing them is not.
 4. Analyze only files present in BOTH the change set from 2b AND the incremental set.
 5. Carry over all other findings from the previous report unchanged.
-6. If the incremental set is empty, report: "No changes since last scan ({short sha}). Run without `--diff` for a full re-scan." and stop.
+6. If the incremental set is empty — or the intersection from step 4 is (everything changed since the last scan has gone back to its baseline state) — report: "No changes to analyze since last scan ({short sha}). Run without `--diff` for a full re-scan." and stop. Never merge an empty analysis into the report.
 
 #### 2c: Identify the Blast Radius
 
@@ -276,7 +276,7 @@ For each finding, assign a severity:
 |----------|----------|
 | **CRITICAL** | Could cause data loss, security breach, or system outage in production |
 | **WARNING** | Likely to cause bugs, degraded performance, or operational issues |
-| **INFO** | Potential concern worth reviewing — may be intentional or low-risk |
+| **INFO** | A real side effect whose blast radius is trivial or already guarded — worth knowing, may be intentional |
 
 Severity reflects worst-case impact **if the side effect is real**; confidence is tracked separately. If you cannot confirm a suspected side effect actually fires, do not drop it and do not downgrade it — assign severity by impact-if-real and add a `Confidence: low` line to the finding stating what evidence you could not obtain. INFO is for confirmed side effects whose blast radius is trivial or already guarded — never a stand-in for uncertainty.
 
