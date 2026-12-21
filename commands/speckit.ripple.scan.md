@@ -43,8 +43,6 @@ Examples:
 
 Run `{SCRIPT}` from the repository root and parse `FEATURE_DIR` and `AVAILABLE_DOCS` from its JSON output. (If the `{SCRIPT}` placeholder was not substituted at install time — older Spec Kit CLIs don't render it for extension commands — or the substituted script path does not exist, run `.specify/scripts/bash/check-prerequisites.sh --json --require-tasks --include-tasks`, or on Windows `.specify/scripts/powershell/check-prerequisites.ps1 -Json -RequireTasks -IncludeTasks`.) The script validates that `tasks.md` exists — if the script itself reports an error, surface it and stop.
 
-Derive **FEATURE_REL** — `FEATURE_DIR` as a path relative to the repository root (e.g. `specs/001-photo-upload`). It is used below to keep Spec Kit's own artifacts out of the change set.
-
 Then load from `FEATURE_DIR`:
 
 - **Required**: `tasks.md`, `spec.md`, `plan.md`
@@ -56,53 +54,68 @@ Then load from `FEATURE_DIR`:
 
 **This is the most critical step.** Ripple analysis is delta-anchored — it compares "before" vs. "after" to find side effects introduced by the implementation. Without a clear baseline, the analysis degenerates into a general code review.
 
-#### 2a: Determine the Baseline
+#### 2a: Baseline, Snapshot and Change Set
 
-Resolve the base branch, then the branch point:
-
-1. If the user passed `--base <ref>`, use that ref.
-2. Otherwise run `git symbolic-ref --quiet --short refs/remotes/origin/HEAD` to get the remote's default branch (e.g. `origin/main`).
-3. If that returns nothing, probe `origin/main`, `origin/master`, `origin/develop`, `main`, `master` in order and use the first ref that `git rev-parse --verify --quiet <ref>` confirms exists.
-
-Compute the baseline commit — referred to as **BASE** below:
+These are facts about the repository, so a script computes them — do not reconstruct them by reading git output yourself. From the repository root run:
 
 ```bash
-git merge-base HEAD {resolved-ref}
+bash .specify/extensions/ripple/scripts/bash/ripple-snapshot.sh --feature-dir "{FEATURE_DIR}"
 ```
 
-**Guard**: if no ref resolves, or `git merge-base` fails or returns nothing, ABORT with: "ERROR: could not determine a baseline (no main/master/develop found and no `--base` given). Re-run with `--base <ref>`." Never analyze without a before-state.
+On Windows:
 
-BASE represents the state of the codebase **before** implementation. All analysis must be relative to this point.
-
-#### 2b: Extract the Change Set
-
-The after-state is the **working tree**, not HEAD — `/speckit.implement` typically leaves changes uncommitted. Never restrict the diff to committed history (`..HEAD`).
-
-Run both:
-
-```bash
-# committed + staged + unstaged changes vs. baseline
-git diff --name-status -M -C {BASE} -- ':(top)' ':(top,exclude,literal){FEATURE_REL}' ':(top,exclude,literal).specify'
-# untracked files — treat as status A
-git ls-files --others --exclude-standard -- ':(top)' ':(top,exclude,literal){FEATURE_REL}' ':(top,exclude,literal).specify'
+```powershell
+pwsh -NoProfile -File .specify/extensions/ripple/scripts/powershell/ripple-snapshot.ps1 -FeatureDir "{FEATURE_DIR}"
 ```
 
-(`top` anchors each pathspec at the repository root whatever the current directory; `literal` stops a feature directory name containing `*` or `[` from being read as a pattern.) The two exclude pathspecs keep Spec Kit's own artifacts out of the analysis: the feature directory (`spec.md`, `plan.md`, `tasks.md` — and `ripple-report.md` / `ripple-fixes.md`, which Ripple itself writes) and `.specify/`. They describe or tool the implementation; they are not the implementation. Apply the same pathspecs to every `git diff` / `git ls-files` in this command.
+(`powershell` in place of `pwsh` when PowerShell 7 is not installed.) Add `--base <ref>` / `-Base <ref>` when the user passed `--base`.
 
-This produces the **change set** — the files changed by the implementation. They are the **cause** of potential ripple effects. Status letters: `A` added, `M` modified, `D` deleted, `T` type change, plus `R`/`C` (rename/copy — a three-field row `R100 old/path new/path`; analyze the **new** path, and treat the move itself as a potential Interface Contract ripple for anything that still references the old path).
+The script prints one JSON object:
 
-**Empty guard**: if both commands return nothing, STOP and report: "No changes detected relative to {BASE}. Confirm you are on the feature branch and the implementation exists on disk." Do NOT generate a report from an empty diff.
+| Field | Meaning |
+|-------|---------|
+| `base_ref`, `base` | The base branch it resolved — the remote's default branch, else the first of `origin/main`, `origin/master`, `origin/develop`, `main`, `master` that exists — and the merge-base commit, referred to as **BASE** below. BASE is the state of the codebase **before** implementation |
+| `snapshot` | A git tree object holding the working tree exactly as it is now, untracked files included — **SNAPSHOT** below. The after-state is the working tree, not HEAD: `/speckit.implement` typically leaves changes uncommitted |
+| `change_set` | Every file that differs between BASE and SNAPSHOT. `status` is `A` added, `M` modified, `D` deleted, `T` type change, or `R`/`C` rename/copy (with `old_path`) |
+| `binary` | Changed files git treats as binary |
+| `excluded` | Paths left out of every listing: the feature directory and `.specify/` |
+| `since` | Present only with `--since` — see `--diff` mode below |
+
+The feature directory (`spec.md`, `plan.md`, `tasks.md` — and `ripple-report.md` / `ripple-fixes.md`, which Ripple itself writes) and `.specify/` are excluded because they describe or tool the implementation; they are not the implementation.
+
+`change_set` is the **change set** — the files changed by the implementation. They are the **cause** of potential ripple effects. For an `R`/`C` entry, analyze the new `path`, and treat the move itself as a potential Interface Contract ripple for anything that still references `old_path`.
+
+**Guards**:
+
+- The script exits with code 2 (no baseline): ABORT with its message — "could not determine a baseline … Re-run with `--base <ref>`." Never analyze without a before-state.
+- `change_set` is empty: STOP and report: "No changes detected relative to {BASE}. Confirm you are on the feature branch and the implementation exists on disk." Do NOT generate a report from an empty diff.
 
 Cross-reference the change set with `tasks.md` to understand the **intent** behind each change.
 
-**`--diff` (incremental) mode** — anchors on the previous report's `**Scanned-Commit**` header:
+**If the script cannot run** (it is not installed at that path, or neither bash nor PowerShell is available), establish the same facts by hand and say so in the report:
 
-1. If the report has no `**Scanned-Commit**` header (generated by a pre-1.1.0 scan), `--diff` cannot anchor an incremental set — fall back to a full scan and note in the report: "previous report predates commit-anchored diffs; ran a full re-scan."
-2. Read the recorded SHA and verify it still exists: `git cat-file -e {sha}^{commit}`. If it doesn't (e.g. rebased away), fall back to a full scan and note why in the report.
-3. Incremental set = `git diff --name-status -M -C {sha}` plus `git ls-files --others --exclude-standard`, both with the exclude pathspecs from 2b (untracked files are invisible to `git diff` — include them so new files created since the last scan survive the intersection below). This is immune to rebase/amend timestamp rewrites and sees uncommitted edits. Files committed unchanged since the last scan may re-appear; re-analyzing them is safe — missing them is not.
-4. Analyze only files present in BOTH the change set from 2b AND the incremental set.
+1. **FEATURE_REL** = `FEATURE_DIR` as a path relative to the repository root (e.g. `specs/001-photo-upload`).
+2. Base ref: `--base <ref>` if given; else `git symbolic-ref --quiet --short refs/remotes/origin/HEAD`; else the first of `origin/main`, `origin/master`, `origin/develop`, `main`, `master` that `git rev-parse --verify --quiet <ref>` confirms. BASE = `git merge-base HEAD <ref>`. No ref, or no merge base: ABORT as above.
+3. Change set:
+
+   ```bash
+   git diff --name-status -M -C {BASE} -- ':(top)' ':(top,exclude,literal){FEATURE_REL}' ':(top,exclude,literal).specify'
+   git ls-files --others --exclude-standard -- ':(top)' ':(top,exclude,literal){FEATURE_REL}' ':(top,exclude,literal).specify'   # untracked — status A
+   ```
+
+   (`top` anchors each pathspec at the repository root whatever the current directory; `literal` stops a feature directory name containing `*` or `[` from being read as a pattern.)
+
+4. There is no SNAPSHOT. Write `**Scanned-Tree**: unavailable` in the report header, read diffs with `git diff -M -C {BASE} -- {path}` (an untracked file: read the whole file as added content), and run `--diff` as a full scan.
+
+#### 2b: `--diff` (Incremental) Mode
+
+An incremental scan anchors on the snapshot the previous scan recorded, not on a commit: the implementation is usually uncommitted, so HEAD does not move between scans and a commit cannot tell what changed since the last one.
+
+1. Take the anchor from the previous report: its `**Scanned-Tree**` value. A report written by Ripple 1.1.x has only `**Scanned-Commit**` — use that commit; it over-reports (everything that was uncommitted at that scan counts as changed), which is safe. If there is no previous report, neither header, or `Scanned-Tree` is `unavailable`, run a full scan and note why in the report.
+2. Run the script again with `--since {anchor}` (`-Since {anchor}`). If `since.valid` is `false`, the object no longer exists (pruned, or rebased away): run a full scan and note why in the report.
+3. The incremental set is `since.changed` — the files whose content differs between that snapshot and now.
+4. Analyze only files present in BOTH `change_set` AND `since.changed`. If that intersection is empty — nothing changed, or everything that changed has gone back to its baseline state — report: "No changes to analyze since last scan ({short anchor}). Run without `--diff` for a full re-scan." and stop. Never merge an empty analysis into the report.
 5. Carry over all other findings from the previous report unchanged.
-6. If the incremental set is empty — or the intersection from step 4 is (everything changed since the last scan has gone back to its baseline state) — report: "No changes to analyze since last scan ({short sha}). Run without `--diff` for a full re-scan." and stop. Never merge an empty analysis into the report.
 
 #### 2c: Identify the Blast Radius
 
@@ -121,10 +134,10 @@ These dependents are where ripple effects manifest. Read them to understand what
 For each changed file, read the actual diff to understand **what specifically changed**:
 
 ```bash
-git diff -M -C {BASE} -- {file_path}
+git diff -M -C {BASE} {SNAPSHOT} -- {path}
 ```
 
-For untracked files, read the whole file as added content. For binary files (shown as `-	-` in `git diff --numstat {BASE}`), record the add/modify/delete at file granularity and state that hunk-level tracing is not possible — never fabricate line-level causes. Report a submodule pointer change as a Configuration & Environment concern (coordinated-deploy risk), not as hunk analysis.
+SNAPSHOT contains untracked files, so they appear here as added content like any other new file. For a rename or copy, pass both paths (`-- {old_path} {path}`) so git can pair them. For files listed in `binary`, record the add/modify/delete at file granularity and state that hunk-level tracing is not possible — never fabricate line-level causes. Report a submodule pointer change as a Configuration & Environment concern (coordinated-deploy risk), not as hunk analysis.
 
 Understanding the specific change is essential. A finding must trace back to a specific change — a diff hunk for line-level edits, or the file-level add/modify/delete/rename/submodule change where no hunks exist (binary files, pure renames, submodule bumps) — not just "this file was modified."
 
@@ -286,6 +299,7 @@ Create `ripple-report.md` in `FEATURE_DIR` (typically `specs/{feature}/ripple-re
 
 - Preserve every existing finding, its ID, its current status, and all Resolution History / Check History sections.
 - A full re-scan re-evaluates existing OPEN findings (update them in place) and **appends** newly discovered findings. It MUST NOT reset any non-OPEN finding back to OPEN, renumber anything, or drop history.
+- The header lines `Scanned`, `Baseline`, `Scanned-Commit`, `Scanned-Tree`, `Change Set` and `Blast Radius` always describe the latest scan — overwrite them. `Scanned-Tree` is what the next `--diff` scan and `/speckit.ripple.check` compare against; record the SNAPSHOT from Step 2a, taken before this report was written.
 - Finding IDs are globally monotonic across all commands and modes: next ID = highest `R-{NNN}` present in the report + 1, never reused. Start at `R-001` only when no previous report exists.
 - If the scan ran with the `critical` filter, add a header note: `> critical-only scan — WARNING/INFO not analyzed; run a full scan to complete the matrix.`
 - Inversely, when a full scan (no `critical` filter) merges into a report carrying that note, remove the note and replace every "—" matrix cell with a real count now that WARNING/INFO have been analyzed.
@@ -298,6 +312,7 @@ For the header's `**Branch**` field, use `git rev-parse --abbrev-ref HEAD`; if i
 **Branch**: `{branch}` | **Scanned**: {datetime}
 **Baseline**: `{BASE short hash}` (branch point from {base branch})
 **Scanned-Commit**: `{full HEAD SHA at scan time}`
+**Scanned-Tree**: `{SNAPSHOT — the full tree SHA from Step 2a, or "unavailable"}`
 **Change Set**: {N} files changed | **Blast Radius**: {M} dependents checked
 **Findings**: {critical} critical, {warning} warning, {info} info (cumulative — never decremented)
 **Status**: {open} open, {planned} planned, {accepted} accepted-risk, {resolved} resolved, {mitigated} mitigated, {worsened} worsened, {stale} stale

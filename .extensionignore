@@ -7,3 +7,6 @@
 
 # Documentation source (README is kept)
 TODO.md
+
+# Tests for the bundled scripts — not needed in an installed extension
+tests/

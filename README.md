@@ -104,6 +104,8 @@ Analyze implementation for untested side effects.
 
 The baseline is detected automatically (remote default branch, then `origin/main`/`origin/master`/`origin/develop`, then local `main`/`master`); use `--base <ref>` to override. The scan diffs the **working tree** against the baseline, so uncommitted implementation changes are included.
 
+Baseline, change set and snapshot are computed by a bundled script (`scripts/bash/ripple-snapshot.sh`, `scripts/powershell/ripple-snapshot.ps1`) rather than inferred by the agent. Each scan records a snapshot of the working tree as a git tree object (`Scanned-Tree` in the report header), and `--diff` compares against that snapshot — so an incremental scan sees only what changed since the last scan even when nothing has been committed in between. The script does not touch your working tree, index or refs; the feature directory and `.specify/` are left out of the analysis.
+
 **Produces**: `specs/{feature}/ripple-report.md`
 
 ### `/speckit.ripple.resolve`
@@ -231,6 +233,7 @@ Ripple reads the full diff plus blast radius files. Larger change sets consume m
 ## Requirements
 
 - Spec Kit >= 0.2.0
+- git, and bash or PowerShell to run the bundled snapshot script (without them the agent falls back to plain git commands, and `--diff` runs as a full scan)
 - Existing spec artifacts (`spec.md`, `plan.md`, `tasks.md`)
 - Implemented code on disk
 

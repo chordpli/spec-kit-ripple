@@ -47,6 +47,24 @@ Run `{SCRIPT}` from the repository root and parse `FEATURE_DIR` from the JSON ou
 
 If `ripple-report.md` is missing, abort with: "Run `/speckit.ripple.scan` first."
 
+Then establish **what changed since the scan**. The report header records the scan's working-tree snapshot as `**Scanned-Tree**` (a report written by Ripple 1.1.x has only `**Scanned-Commit**` — use that commit instead; it over-reports, which is safe). Call that value the anchor and run, from the repository root:
+
+```bash
+bash .specify/extensions/ripple/scripts/bash/ripple-snapshot.sh --feature-dir "{FEATURE_DIR}" --since {anchor}
+```
+
+On Windows:
+
+```powershell
+pwsh -NoProfile -File .specify/extensions/ripple/scripts/powershell/ripple-snapshot.ps1 -FeatureDir "{FEATURE_DIR}" -Since {anchor}
+```
+
+(`powershell` in place of `pwsh` when PowerShell 7 is not installed.) From its JSON output keep `snapshot` — the working tree as it is now, **NOW** below — and `since.changed`, the files whose content differs between the scan and now.
+
+The diff since the scan is **unavailable** when the report has no anchor (a pre-1.1.0 scan, or `Scanned-Tree: unavailable`), when `since.valid` is `false` (the object was pruned or rebased away), or when the script cannot run. In that case skip the steps below that depend on it — they say so — and state in the report that verdicts were judged from the current code alone.
+
+This command never rewrites `Scanned-Tree`: a later `/speckit.ripple.scan --diff` must still see every change made since the last scan.
+
 ### Step 2: Parse Existing Findings
 
 Parse `ripple-report.md` and extract all findings whose status is **non-terminal**: `OPEN`, `RESOLUTION_PLANNED`, `MITIGATED`, or `WORSENED`. Terminal statuses (`RESOLVED`, `ACCEPTED_RISK`, `STALE`) are skipped unless the user names them explicitly via an `R-{NNN}` filter.
@@ -68,7 +86,7 @@ Apply the user's filter if provided (severity or specific IDs).
 For each finding in scope:
 
 1. **Read the current file** at the referenced path and locate the referenced **symbol** — line numbers may have drifted since the scan; the symbol anchor is authoritative.
-2. **See what changed since the scan**: use the report's `**Scanned-Commit**` header — `git diff {Scanned-Commit} -- {path}` shows how the file evolved (including uncommitted edits). If the report has no such header (pre-1.1.0 scan), skip this diff and judge from the current code and the finding's description. Judge from the current code, not the diff alone.
+2. **See what changed since the scan**: if the file is in `since.changed`, `git diff {anchor} {NOW} -- {path}` shows exactly how it evolved since the scan — the fix, without the original implementation mixed in. If the diff since the scan is unavailable (Step 1), skip this and judge from the current code and the finding's description. Judge from the current code, not the diff alone.
 3. **Evaluate resolution**:
 
 | Verdict | Condition | New Status |
@@ -88,7 +106,7 @@ For findings entering as `RESOLUTION_PLANNED`: if the planned fix was implemente
 
 The fixes themselves can introduce new ripple effects. For each finding whose status moved to RESOLVED or MITIGATED (from any non-terminal status — OPEN, RESOLUTION_PLANNED, MITIGATED, or WORSENED):
 
-1. Identify what code was changed to address the finding
+1. Identify what code was changed to address the finding — the hunks of `git diff {anchor} {NOW}` in the files of `since.changed` that the fix touched; when the diff since the scan is unavailable, compare the current code with the finding's `Before`/`After` description
 2. Run the fix through the 9 ripple categories, scoped narrowly to the changed lines. Compact rubric (see `/speckit.ripple.scan` for the full expansions):
    - **Data Flow** — shape/type/encoding/validity of data in motion changed; persisted data no longer round-trips
    - **State & Lifecycle** — new shared-state mutation, acquisition without release, init-order dependency, stale cache
@@ -146,14 +164,7 @@ Output a summary:
   - Otherwise → "NOT CONVERGED — {N} findings awaiting action ({breakdown by severity and status}). Continue the loop: resolve → implement → check."
 - Critical-path line, keyed on the same action set as the verdict and clearly scoped so it is never read as full convergence: "All CRITICAL findings resolved or accepted — critical path clear." or "{N} critical findings still awaiting action. Address before merging."
 - If WORSENED findings exist: highlight them prominently and suggest `/speckit.ripple.resolve` to plan a new fix
-- **Coverage warning**: list the files changed since the scan — leaving out the feature directory and `.specify/`, which hold Spec Kit artifacts such as the report itself, not implementation. With **FEATURE_REL** = `FEATURE_DIR` as a path relative to the repository root (e.g. `specs/001-photo-upload`):
-
-  ```bash
-  git diff --name-status {Scanned-Commit} -- ':(top)' ':(top,exclude,literal){FEATURE_REL}' ':(top,exclude,literal).specify'
-  git ls-files --others --exclude-standard -- ':(top)' ':(top,exclude,literal){FEATURE_REL}' ':(top,exclude,literal).specify'
-  ```
-
-  Compare that list against the files examined in Steps 3–4. If some were not covered: "{N} changed files were not covered by fix-induced analysis — run `/speckit.ripple.scan --diff` to scan them." If the report has no `**Scanned-Commit**` header (pre-1.1.0 scan), skip this warning — the change set since the scan cannot be reconstructed.
+- **Coverage warning**: compare `since.changed` — the files changed since the scan, with the feature directory and `.specify/` already left out — against the files examined in Steps 3–4. If some were not covered: "{N} changed files were not covered by fix-induced analysis — run `/speckit.ripple.scan --diff` to scan them." If the diff since the scan is unavailable (Step 1), skip this warning — the change set since the scan cannot be reconstructed.
 
 ## Rules
 

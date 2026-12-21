@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `ripple-snapshot` script (bash and PowerShell) — resolves the baseline, snapshots the working tree as a git tree object, and lists the change set, binary files and what changed since an earlier snapshot, as JSON. `scan` and `check` now take these facts from the script instead of having the agent reconstruct them from git output. The script leaves the working tree, index and refs untouched
+- `Scanned-Tree` header in `ripple-report.md` — the working-tree snapshot taken by the scan
+- Test suite (`tests/`) that runs one contract against both script implementations, plus manifest/doc consistency checks; CI on Linux, macOS and Windows
+
+### Changed
+
+- `scan --diff` anchors on `Scanned-Tree` instead of `Scanned-Commit`. With an uncommitted implementation HEAD does not move between scans, so the commit anchor reported the whole implementation as "changed since the last scan" and an incremental scan was a full scan. Reports written by 1.1.x are still accepted (their commit is used as the anchor, which over-reports)
+- `check` diffs each file against the scan snapshot, so it sees the fix on its own rather than mixed with the original implementation; its coverage warning uses the same snapshot. `check` never moves `Scanned-Tree`
+- Untracked files are part of the snapshot and appear in diffs as added content — no separate handling
+
 ## [1.1.1] - 2026-12-21
 
 ### Fixed
