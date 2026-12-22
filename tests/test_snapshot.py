@@ -277,6 +277,37 @@ class SnapshotContract:
         self.assertEqual(changes[".gitignore"]["status"], "A")
         self.assertNotIn("build/output.bin", changes)
 
+    def test_feature_dir_naming_the_repository_root_is_refused(self):
+        """Excluding the root would report "nothing changed" for any change."""
+        self.implement()
+        for value in (".", "./", str(self.repo)):
+            with self.subTest(value=value):
+                done = self.run_script("--feature-dir", value)
+                self.assertEqual(done.returncode, 1, done.stderr)
+                self.assertEqual(done.stdout.strip(), "")
+
+    def test_exclude_naming_the_root_or_outside_is_refused(self):
+        self.implement()
+        for value in (".", "./", "../elsewhere"):
+            with self.subTest(value=value):
+                done = self.run_script("--exclude", value)
+                self.assertEqual(done.returncode, 1, done.stderr)
+                self.assertEqual(done.stdout.strip(), "")
+
+    def test_several_excludes(self):
+        write(self.repo, "vendor/lib.txt")
+        write(self.repo, "third_party/dep.txt")
+        write(self.repo, "src/real.txt")
+        if self.impl == "powershell":
+            out = self.snapshot("-Exclude", "vendor,third_party/")
+        else:
+            out = self.snapshot("--exclude", "vendor", "--exclude", "third_party/")
+        changes = self.by_path(out["change_set"])
+        self.assertNotIn("vendor/lib.txt", changes)
+        self.assertNotIn("third_party/dep.txt", changes)
+        self.assertIn("src/real.txt", changes)
+        self.assertEqual(out["excluded"], [".specify", "vendor", "third_party"])
+
     def test_extra_excludes(self):
         write(self.repo, "vendor/lib.txt")
         write(self.repo, "src/real.txt")

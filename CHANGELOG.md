@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `ripple-snapshot` script (bash and PowerShell) — resolves the baseline, snapshots the working tree as a git tree object, and lists the change set, binary files and what changed since an earlier snapshot, as JSON. `scan` and `check` now take these facts from the script instead of having the agent reconstruct them from git output. The script leaves the working tree, index and refs untouched
-- `Scanned-Tree` header in `ripple-report.md` — the working-tree snapshot taken by the scan. The `Baseline` line now carries the full SHA and the base branch, and `scan --diff` and `check` reuse them instead of detecting the base again
+- `Scanned-Tree` header in `ripple-report.md` — the working-tree snapshot taken by the scan. The `Baseline` line now carries the full SHA and a new `Base-Ref` line names the base branch; `scan --diff` and `check` reuse them instead of detecting the base again
 - Test suite (`tests/`) that runs one contract against both script implementations, plus manifest/doc consistency checks; CI on Linux, macOS (including the system bash 3.2) and Windows (PowerShell 7 and Windows PowerShell 5.1)
 
 ### Changed

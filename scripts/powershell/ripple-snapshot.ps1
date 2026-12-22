@@ -36,6 +36,9 @@
     Extra repo-relative paths to exclude. Pass several as one comma-separated
     value (-Exclude a,b); PowerShell does not accept a repeated parameter.
 
+    A path that names the repository root, or climbs out of it, is refused:
+    excluding the root would report "nothing changed" for any change.
+
 .PARAMETER Json
     Accepted for symmetry with Spec Kit scripts; output is always JSON.
 
@@ -89,6 +92,19 @@ function Invoke-Git {
     return (@($lines) -join "`n")
 }
 
+# Normalizes a repo-relative path given to <Option>. The repository root (which
+# would exclude everything) and anything outside the repository are refused.
+function ConvertTo-ExcludePath {
+    param([string]$Option, [string]$Path)
+    $clean = ($Path -replace '\\', '/').TrimEnd('/')
+    while ($clean.StartsWith('./', [System.StringComparison]::Ordinal)) { $clean = $clean.Substring(2).TrimStart('/') }
+    if (-not $clean -or $clean -eq '.') {
+        Stop-Script "$Option names the repository root, which would hide every change: '$Path'"
+    }
+    if (@($clean.Split('/')) -contains '..') { Stop-Script "$Option is outside the repository: $Path" }
+    return $clean
+}
+
 function Test-Commit {
     param([string]$Ref)
     $null = Invoke-Git @('rev-parse', '--verify', '--quiet', "$Ref^{commit}")
@@ -107,11 +123,16 @@ if (-not $branch -or $branch -eq 'HEAD') {
     $branch = Invoke-Git @('rev-parse', '--short', 'HEAD')
 }
 
-# --- feature directory -> repo-relative exclude ------------------------------
-# A relative -FeatureDir is taken as repo-relative, wherever the script runs.
+# --- excludes ----------------------------------------------------------------
+# Started with -File, PowerShell hands over `-Exclude a,b` as the single string
+# "a,b"; called from a PowerShell session it is an array. Both are split here.
 $excludes = New-Object System.Collections.Generic.List[string]
 $excludes.Add('.specify')
-foreach ($entry in $Exclude) { if ($entry) { $excludes.Add(($entry -replace '\\', '/')) } }
+foreach ($entry in $Exclude) {
+    foreach ($part in ($entry -split ',')) { $excludes.Add((ConvertTo-ExcludePath '--exclude' $part)) }
+}
+
+# A relative -FeatureDir is taken as repo-relative, wherever the script runs.
 
 if ($FeatureDir) {
     $feature = $FeatureDir -replace '\\', '/'
@@ -124,12 +145,7 @@ if ($FeatureDir) {
         }
         $feature = Invoke-Git @('-C', $FeatureDir, 'rev-parse', '--show-prefix')
     }
-    elseif (@($feature.Split('/')) -contains '..') {
-        Stop-Script "--feature-dir is outside the repository: $FeatureDir"
-    }
-    $feature = $feature.TrimEnd('/')
-    if ($feature.StartsWith('./', [System.StringComparison]::Ordinal)) { $feature = $feature.Substring(2) }
-    if ($feature) { $excludes.Add($feature) }
+    $excludes.Add((ConvertTo-ExcludePath '--feature-dir' $feature))
 }
 
 $pathspec = New-Object System.Collections.Generic.List[string]

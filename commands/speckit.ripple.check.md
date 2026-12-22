@@ -59,7 +59,7 @@ On Windows:
 pwsh -NoProfile -File .specify/extensions/ripple/scripts/powershell/ripple-snapshot.ps1 -FeatureDir "{FEATURE_DIR}" -Since {anchor} -Base {BASE}
 ```
 
-(`powershell` in place of `pwsh` when PowerShell 7 is not installed.) From its JSON output keep `snapshot` — the working tree as it is now, **NOW** below — and `since.changed`, the files whose content differs between the scan and now.
+(`powershell` in place of `pwsh` when PowerShell 7 is not installed.) If it exits with code 2 — the recorded baseline no longer exists in this clone, or shares no history with HEAD — run it once more without `--base` / `-Base`: this command needs only `since.changed`, not the baseline. From its JSON output keep `snapshot` — the working tree as it is now, **NOW** below — and `since.changed`, the files whose content differs between the scan and now.
 
 The diff since the scan is **unavailable** when the report has no anchor (a pre-1.1.0 scan), when `since.valid` is `false` (the object was pruned or rebased away), or when the script cannot run or exits with a non-zero code (show its error message). In that case skip the steps below that depend on it — they say so — and state in the report that verdicts were judged from the current code alone.
 
@@ -86,7 +86,7 @@ Apply the user's filter if provided (severity or specific IDs).
 For each finding in scope:
 
 1. **Read the current file** at the referenced path and locate the referenced **symbol** — line numbers may have drifted since the scan; the symbol anchor is authoritative.
-2. **See what changed since the scan**: if the file is in `since.changed`, `git diff {anchor} {NOW} -- {path}` shows exactly how it evolved since the scan — the fix, without the original implementation mixed in. A file renamed since the scan appears there under its new `path` with the finding's path as `old_path`; follow it and pass both paths to the diff. If the diff since the scan is unavailable (Step 1), skip this and judge from the current code and the finding's description. Judge from the current code, not the diff alone.
+2. **See what changed since the scan**: if the file is in `since.changed`, `git diff {anchor} {NOW} -- {path}` shows exactly how it evolved since the scan — the fix, without the original implementation mixed in. A file renamed since the scan appears there under its new `path` with the finding's path as `old_path`; follow it: `git diff -M {anchor} {NOW} -- {old_path} {path}`. If the diff since the scan is unavailable (Step 1), skip this and judge from the current code and the finding's description. Judge from the current code, not the diff alone.
 3. **Evaluate resolution**:
 
 | Verdict | Condition | New Status |

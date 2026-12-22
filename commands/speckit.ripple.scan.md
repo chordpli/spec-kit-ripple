@@ -89,7 +89,7 @@ The feature directory (`spec.md`, `plan.md`, `tasks.md` — and `ripple-report.m
 
 - The script exits with code 2 (no baseline): ABORT with its message — "could not determine a baseline … Re-run with `--base <ref>`." Never analyze without a before-state.
 - The script exits with any other non-zero code (1 bad argument, 3 not a git repository, 4 git could not snapshot or diff): show its error message, then take the manual path below. An exit code is never an empty change set.
-- `change_set` is empty: STOP and report: "No changes detected relative to {BASE}. Confirm you are on the feature branch and the implementation exists on disk." Do NOT generate a report from an empty diff.
+- `change_set` is empty: STOP and report: "No changes detected relative to {BASE}. Confirm you are on the feature branch and the implementation exists on disk." Do NOT generate a report from an empty diff. When the script's `base` equals its `head`, HEAD is itself the baseline — the implementation was committed straight onto the base branch, or there is no remote branch to measure against — so add: "Re-run with `--base <the commit or branch from before the implementation>`."
 
 Cross-reference the change set with `tasks.md` to understand the **intent** behind each change.
 
@@ -107,13 +107,14 @@ Cross-reference the change set with `tasks.md` to understand the **intent** behi
    (`top` anchors each pathspec at the repository root whatever the current directory; `literal` stops a feature directory name containing `*` or `[` from being read as a pattern.)
 
 4. There is no SNAPSHOT. Write `**Scanned-Tree**: unavailable` in the report header, read diffs with `git diff -M -C {BASE} -- {path}` (an untracked file: read the whole file as added content), and run `--diff` as a full scan.
+5. If these git commands fail as well, ABORT with the error. Never analyze a change set you could not establish.
 
 #### 2b: `--diff` (Incremental) Mode
 
 An incremental scan anchors on the snapshot the previous scan recorded, not on a commit: the implementation is usually uncommitted, so HEAD does not move between scans and a commit cannot tell what changed since the last one.
 
 1. Take the **anchor** from the previous report: its `**Scanned-Tree**` value when that is a SHA; otherwise its `**Scanned-Commit**` (a report written by Ripple 1.1.x has only this, and a scan that could not snapshot records `Scanned-Tree: unavailable`) — a commit anchor over-reports, since everything that was uncommitted at that scan counts as changed, which is safe. If there is no previous report, or it has neither header, run a full scan and note why in the report.
-2. Add `--since {anchor}` (`-Since {anchor}`) to the command in 2a. Unless the user passed `--base`, also add `--base {base_ref}` (`-Base {base_ref}`) with the base branch named in the previous report's `**Baseline**` line, so this scan measures against the same branch as the last one.
+2. Add `--since {anchor}` (`-Since {anchor}`) to the command in 2a. Unless the user passed `--base`, also add `--base {ref}` (`-Base {ref}`) with the value of the previous report's `**Base-Ref**` line, so this scan measures against the same branch as the last one. Pass the branch name from `Base-Ref`, never the SHA from `Baseline`: the name follows the branch when it moves or the feature is rebased, a SHA does not. A report without a `Base-Ref` line was written by an earlier version — add nothing and let the script detect the base.
 3. If `since.valid` is `false`, the anchor object no longer exists (pruned, or rebased away): continue as a full scan and note why in the report.
 4. The incremental set is `since.changed` — the files whose content differs between that snapshot and now.
 5. Analyze only files present in BOTH `change_set` AND `since.changed`. If that intersection is empty — nothing changed, or everything that changed has gone back to its baseline state — report: "No changes to analyze since last scan ({short anchor}). Run without `--diff` for a full re-scan." and stop. Never merge an empty analysis into the report.
@@ -301,7 +302,7 @@ Create `ripple-report.md` in `FEATURE_DIR` (typically `specs/{feature}/ripple-re
 
 - Preserve every existing finding, its ID, its current status, and all Resolution History / Check History sections.
 - A full re-scan re-evaluates existing OPEN findings (update them in place) and **appends** newly discovered findings. It MUST NOT reset any non-OPEN finding back to OPEN, renumber anything, or drop history.
-- The header lines `Scanned`, `Baseline`, `Scanned-Commit`, `Scanned-Tree`, `Change Set` and `Blast Radius` always describe the latest scan — overwrite them. `Scanned-Tree` is what the next `--diff` scan and `/speckit.ripple.check` compare against; record the SNAPSHOT from Step 2a, taken before this report was written.
+- The header lines `Scanned`, `Baseline`, `Base-Ref`, `Scanned-Commit`, `Scanned-Tree`, `Change Set` and `Blast Radius` always describe the latest scan — overwrite them. `Scanned-Tree` is what the next `--diff` scan and `/speckit.ripple.check` compare against; record the SNAPSHOT from Step 2a, taken before this report was written.
 - Finding IDs are globally monotonic across all commands and modes: next ID = highest `R-{NNN}` present in the report + 1, never reused. Start at `R-001` only when no previous report exists.
 - If the scan ran with the `critical` filter, add a header note: `> critical-only scan — WARNING/INFO not analyzed; run a full scan to complete the matrix.`
 - Inversely, when a full scan (no `critical` filter) merges into a report carrying that note, remove the note and replace every "—" matrix cell with a real count now that WARNING/INFO have been analyzed.
@@ -312,7 +313,8 @@ For the header's `**Branch**` field, use `git rev-parse --abbrev-ref HEAD`; if i
 # Ripple Report: {Feature Name}
 
 **Branch**: `{branch}` | **Scanned**: {datetime}
-**Baseline**: `{BASE — full SHA}` (branch point from `{base_ref}`)
+**Baseline**: `{BASE — full SHA}`
+**Base-Ref**: `{base_ref — the branch the baseline was measured against}`
 **Scanned-Commit**: `{full HEAD SHA at scan time}`
 **Scanned-Tree**: `{SNAPSHOT — the full tree SHA from Step 2a, or "unavailable"}`
 **Change Set**: {N} files changed | **Blast Radius**: {M} dependents checked

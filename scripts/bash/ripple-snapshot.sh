@@ -26,6 +26,9 @@
 #   --feature-dir <dir>  Spec Kit feature directory — excluded from every listing.
 #                        Absolute, or relative to the repository root
 #   --exclude <path>     Extra repo-relative path to exclude (repeatable)
+#
+#   A path that names the repository root, or climbs out of it, is refused:
+#   excluding the root would report "nothing changed" for any change.
 #   --json               Accepted for symmetry with Spec Kit scripts; output is
 #                        always JSON
 #
@@ -91,6 +94,19 @@ json_escape() {
     printf '%s' "$s"
 }
 
+# Normalizes a repo-relative path given to <option>. The repository root (which
+# would exclude everything) and anything outside the repository are refused.
+exclude_path() {
+    local option=$1 given=$2 path=$2
+    while [ "${path%/}" != "$path" ]; do path=${path%/}; done
+    while [ "${path#./}" != "$path" ]; do path=${path#./}; done
+    case $path in
+        ''|.) die "$option names the repository root, which would hide every change: '$given'" ;;
+        ..|../*|*/..|*/../*) die "$option is outside the repository: $given" ;;
+    esac
+    printf '%s' "$path"
+}
+
 repo_root=$(git rev-parse --show-toplevel 2>/dev/null) || die "not inside a git repository" 3
 cd "$repo_root" || die "cannot enter $repo_root" 3
 
@@ -101,7 +117,14 @@ if [ -z "$branch" ] || [ "$branch" = "HEAD" ]; then
     branch=$(git rev-parse --short HEAD)
 fi
 
-# --- feature directory -> repo-relative exclude ------------------------------
+# --- excludes ----------------------------------------------------------------
+checked=(".specify")
+for e in "${excludes[@]:1}"; do
+    e=$(exclude_path --exclude "$e") || exit 1
+    checked+=("$e")
+done
+excludes=("${checked[@]}")
+
 # A relative --feature-dir is taken as repo-relative, wherever the script runs.
 if [ -n "$feature_dir" ]; then
     case $feature_dir in
@@ -112,13 +135,9 @@ if [ -n "$feature_dir" ]; then
             [ "$feature_top" = "$repo_root" ] || die "--feature-dir is outside the repository: $feature_dir"
             feature_dir=$(git -C "$feature_dir" rev-parse --show-prefix)
             ;;
-        ..|../*|*/..|*/../*)
-            die "--feature-dir is outside the repository: $feature_dir"
-            ;;
     esac
-    feature_dir=${feature_dir%/}
-    feature_dir=${feature_dir#./}
-    [ -n "$feature_dir" ] && excludes+=("$feature_dir")
+    feature_dir=$(exclude_path --feature-dir "$feature_dir") || exit 1
+    excludes+=("$feature_dir")
 fi
 
 pathspec=(".")
@@ -159,7 +178,9 @@ base=$(git merge-base HEAD "$base_ref" 2>/dev/null) || base=""
 # on, git would drop a new shared-index file into the real .git directory.
 tmpdir=$(mktemp -d 2>/dev/null || mktemp -d -t ripple-snapshot) || die "cannot create a temporary directory" 4
 trap 'rm -rf "$tmpdir"' EXIT
-trap 'exit 130' INT TERM HUP
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 real_index=$(git rev-parse --git-path index)
 [ -f "$real_index" ] && cp "$real_index" "$tmpdir/index"
