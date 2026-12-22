@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- CRITICAL had no place for values that are silently wrong. Agents guessed, and the same 100x amount error was CRITICAL in some runs and WARNING in others. Data corruption is now named: a wrong value that is stored or leaves the system is CRITICAL; one that stays inside the process is WARNING
+- `scan` run while planned fixes were unverified — as the `after_implement` hook offers right after the fixes are applied — replaced the snapshot `check` measures them against. `scan` now stops and points at `check` unless told "scan anyway"
+- A side effect counts as confirmed when one worked case shows the old and new outcomes differ; `Confidence: low` is for a case whose outcome depends on something unreadable. Before, the line between low confidence and a hypothetical was left to judgement
 - `check` re-read only the finding's `Affected` anchor, while a fix usually lands at the `Cause`, in another symbol or file — a fixed finding could be judged "unchanged". It now reads both ends and goes through everything that changed since the scan
 - `scan` left the unchanged functions of a changed file out of the blast radius ("files outside the change set"); a dependent is now defined by the code, not by the file
 - `scan` dropped a finding whenever a test touched the changed behavior, including tests that assert that behavior on purpose. A finding is dropped only when a test would fail if the side effect occurred

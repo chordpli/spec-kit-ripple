@@ -184,7 +184,7 @@ Output a summary:
 - **Convergence verdict**, computed over the full updated report — including fix-induced findings added in Step 4 — from the findings that still demand action (`OPEN` + `RESOLUTION_PLANNED` + `WORSENED`):
   - Zero → "CONVERGED — no findings awaiting action; the report is stable." (List MITIGATED findings separately, as accepted partial fixes.)
   - Otherwise → "NOT CONVERGED — {N} findings awaiting action ({breakdown by severity and status}). Continue the loop: resolve → implement → check."
-- Critical-path line, keyed on the same action set as the verdict and clearly scoped so it is never read as full convergence: "All CRITICAL findings resolved or accepted — critical path clear." or "{N} critical findings still awaiting action. Address before merging."
+- Critical-path line, keyed on the same action set as the verdict and clearly scoped so it is never read as full convergence: "All CRITICAL findings resolved or accepted — critical path clear." or "{N} critical findings still awaiting action. Address before merging." Leave the line out when the report has never had a CRITICAL finding — there was no critical path to clear.
 - If WORSENED findings exist: highlight them prominently and suggest `/speckit.ripple.resolve` to plan a new fix
 - **Coverage warning**: compare `since.changed` — the files changed since the scan, with the feature directory and `.specify/` already left out — against the files examined in Steps 3–4. If some were not covered: "{N} changed files were not covered by fix-induced analysis — run `/speckit.ripple.scan --diff` to scan them." If the diff since the scan is unavailable (Step 1), skip this warning — the change set since the scan cannot be reconstructed.
 

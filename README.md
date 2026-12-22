@@ -153,7 +153,7 @@ Ripple hooks into `after_implement` — after running `/speckit.implement`, you'
 Scan for untested side effects? (y/n)
 ```
 
-The hook fires after *every* `/speckit.implement` run — including the one that applies Ripple fix plans. At that point in the loop the right command is `/speckit.ripple.check` (it alone transitions planned findings and runs fix-induced analysis), so run it explicitly; answering "y" to the scan prompt won't verify your fixes.
+The hook fires after *every* `/speckit.implement` run — including the one that applies Ripple fix plans. At that point in the loop the right command is `/speckit.ripple.check` (it alone transitions planned findings and runs fix-induced analysis), so run it explicitly; answering "y" to the scan prompt won't verify your fixes. If you do answer "y" while planned fixes are unverified, `scan` stops and points you at `check` instead of replacing the snapshot the fixes are measured against.
 
 ## Workflow Position
 
@@ -189,8 +189,8 @@ Spec Kit's core workflow goes from `/speckit.implement` directly to merge. This 
 
 | Level | Meaning |
 |-------|---------|
-| **CRITICAL** | Could cause data loss, security breach, or system outage in production |
-| **WARNING** | Likely to cause bugs, degraded performance, or operational issues |
+| **CRITICAL** | Could cause data loss, data corruption, security breach, or system outage in production. Data corruption includes a value that is silently wrong — an amount, a balance, an identifier, a permission — once it is stored, or leaves the system in a response, an event or a payment |
+| **WARNING** | Likely to cause bugs, degraded performance, or operational issues — including a wrong value that stays inside the process and is neither stored nor sent anywhere |
 | **INFO** | A real side effect whose blast radius is trivial or already guarded — worth knowing, may be intentional |
 
 ## Complementary Perspectives

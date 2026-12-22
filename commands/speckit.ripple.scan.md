@@ -52,6 +52,12 @@ Then load from `FEATURE_DIR`:
 - **Optional**: `blueprint.md` (produced by the spec-kit-blueprint companion extension, if installed)
 - **Optional**: `ripple-report.md` (previous scan — merged into, never overwritten; see Step 5)
 
+**Planned fixes not yet verified.** If the previous report has findings in `RESOLUTION_PLANNED`, stop here before doing anything else and tell the user:
+
+> {N} planned fixes ({IDs}) have not been verified. `/speckit.ripple.check` verifies them against the snapshot of the last scan. A new scan replaces that snapshot, so `check` could no longer see what the fixes changed. Run `/speckit.ripple.check` first — or reply "scan anyway".
+
+Continue only when the user replies "scan anyway". This applies to every mode, `--diff` included, and matters most when the scan was offered by the `after_implement` hook right after `/speckit.implement` applied Ripple's fix tasks.
+
 ### Step 2: Establish Baseline and Identify Changes
 
 **This is the most critical step.** Ripple analysis is delta-anchored — it compares "before" vs. "after" to find side effects introduced by the implementation. Without a clear baseline, the analysis degenerates into a general code review.
@@ -136,6 +142,8 @@ The blast radius also includes two kinds of dependent that are not code you can 
 - **External consumers** of a contract the diff changes — an HTTP request or response, an event, a file or message format, the public API of a published package — whose code lives in another repository.
 
 When `--consumers` is given, each of those directories is readable: search it for what crosses the boundary (endpoint paths, field names, event names, enum values — not this repository's internal symbols) and read what you find, exactly as for a dependent inside the repository. A consumer you read this way is an ordinary code dependent. Only consumers outside the repository **and** outside every `--consumers` directory are "external".
+
+The header's dependent count is the number of code dependents you read, counted by symbol, in this repository and in the `--consumers` directories. Non-code and external dependents are not counted — nothing was read.
 
 These dependents are where ripple effects manifest. Read them to understand what assumptions they make about the changed code. Trace at least one level of dependents for every changed file; when a finding looks CRITICAL, trace a second level (the dependents of the dependents).
 
@@ -299,8 +307,8 @@ For each finding, assign a severity:
 
 | Severity | Criteria |
 |----------|----------|
-| **CRITICAL** | Could cause data loss, security breach, or system outage in production |
-| **WARNING** | Likely to cause bugs, degraded performance, or operational issues |
+| **CRITICAL** | Could cause data loss, data corruption, security breach, or system outage in production. Data corruption includes a value that is silently wrong — an amount, a balance, an identifier, a permission — once it is stored, or leaves the system in a response, an event or a payment |
+| **WARNING** | Likely to cause bugs, degraded performance, or operational issues — including a wrong value that stays inside the process and is neither stored nor sent anywhere |
 | **INFO** | A real side effect whose blast radius is trivial or already guarded — worth knowing, may be intentional |
 
 Severity reflects worst-case impact **if the side effect is real**; confidence is tracked separately. If you cannot confirm a suspected side effect actually fires, do not drop it and do not downgrade it — assign severity by impact-if-real and add a `Confidence: low` line to the finding stating what evidence you could not obtain. INFO is for confirmed side effects whose blast radius is trivial or already guarded — never a stand-in for uncertainty.
@@ -312,7 +320,11 @@ Severity reflects worst-case impact **if the side effect is real**; confidence i
 | **Breaking** — a field or value removed, renamed, retyped, or given a new meaning or unit; a new required input; a different status code or error shape for a case that already existed | Severity by impact-if-real, with `Confidence: low — consumer not read: {which consumer to check}` |
 | **Additive** — a new optional field, a new endpoint, a new value produced only on new code paths | INFO at most; no finding when nothing an existing consumer already receives has changed |
 
-Every finding, at any confidence, needs a concrete before and after that you read in the diff or the code. `Confidence: low` marks a side effect you could not confirm fires; it does not admit one you merely could not rule out — that is a hypothetical, and out of scope.
+Every finding, at any confidence, needs a concrete before and after that you read in the diff or the code. The test for both is one worked case: name an input, a stored state or a sequence of events that this system can plausibly meet, and say what the old code did with it and what the new code does.
+
+- You can name the case and the two outcomes differ → the side effect is **confirmed**. Write the case in `Before` / `After`. Do not dismiss it as hypothetical because you have not seen such an input in the repository — a price with two decimals, a retry, a deploy with a warm cache are ordinary.
+- You can name the case, but whether the outcomes differ depends on something you cannot read (a consumer's code, production data, a runtime setting) → `Confidence: low`, stating what you could not read.
+- You cannot name a case → it is a hypothetical, out of scope. Do not report it.
 
 ### Step 5: Generate ripple-report.md
 
@@ -352,7 +364,7 @@ For the header's `**Branch**` field, use `git rev-parse --abbrev-ref HEAD`; if i
 
 - **Category**: {exactly one primary category}
 - **Cause**: {What specific change (file + diff hunk) introduced this side effect}
-- **Affected**: `{path/to/affected/file}` › `{symbol}` (≈line {N}) — the code that is now at risk; one `path › symbol` per place, separated by `;`, when the same consequence reaches several. For a dependent that is not code here, write instead `non-code — {what exactly: rows written before this change in table X; instances of the previous release during a rolling deploy}` or `external — consumers of {the contract}`
+- **Affected**: `{path/to/affected/file}` › `{symbol}` (≈line {N}) — the code that is now at risk; one `path › symbol` per place, separated by `;`, when the same consequence reaches several. For a dependent that is not code here, write `non-code — {what exactly: rows written before this change in table X; instances of the previous release during a rolling deploy}` or `external — consumers of {the contract}`. When code in this repository hands that data or contract over unchecked (the function that reads the cache, the handler that builds the response), list it as well, first: it is where a fix on this side would go
 - **Verify by**: {the artifact that would show the risk is handled, and where it would appear — a migration or backfill, a compatibility branch in the reader, a contract test, a deploy-order note in a named runbook} _(include this line only when `Affected` is `non-code` or `external`: there is no code to re-read, so `/speckit.ripple.check` looks for this instead)_
 - **Blast Radius**: {dependents further downstream that inherit the consequence, if any — `path › symbol`}
 - **Before**: {How this behaved before the change — grounded in the removed hunk lines or the BASE version}
@@ -427,7 +439,7 @@ Output a summary:
 - **Merge, never overwrite**: When a previous `ripple-report.md` exists, merge as described in Step 5 — preserve IDs, statuses, and history sections; never renumber or silently drop findings.
 - **No false confidence**: If a category cannot be fully analyzed (e.g., no access to runtime behavior), state the limitation explicitly in the report.
 - **Project-agnostic categories**: Apply categories based on what the code actually does, not what domain it belongs to. A CLI tool can have concurrency issues; an embedded system can have interface contract problems.
-- **Severity honesty**: Severity is the worst-case impact *if the side effect is real* (Step 4) — CRITICAL only for data loss, security breach, or outage. Never raise severity to draw attention, and never lower it to express doubt; doubt goes in the `Confidence` line.
+- **Severity honesty**: Severity is the worst-case impact *if the side effect is real* (Step 4) — CRITICAL only for data loss, data corruption, security breach, or outage. Never raise severity to draw attention, and never lower it to express doubt; doubt goes in the `Confidence` line.
 - **Read before judging**: Before flagging a side effect, read the actual implementation of the affected code AND its dependents. Do not assume behavior from names or signatures alone.
 - **Blast radius completeness**: Trace dependents to the depth specified in Step 2c — one level for every changed file, two for CRITICAL findings.
 - **Scale-aware analysis**: For large change sets (16+ files), prioritize depth over breadth — focus blast radius tracing on the most structurally significant changes (shared modules, interfaces, configuration) rather than trying to trace every file equally. When the `critical` filter is active, skip WARNING/INFO analysis entirely to conserve context, fill their matrix cells with "—", and add the header note from Step 5.
