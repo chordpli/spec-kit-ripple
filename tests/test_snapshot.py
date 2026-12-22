@@ -109,7 +109,10 @@ class SnapshotContract:
     def snapshot(self, *args, cwd=None):
         done = self.run_script(*args, cwd=cwd)
         self.assertEqual(done.returncode, 0, done.stderr)
-        return json.loads(done.stdout)
+        try:
+            return json.loads(done.stdout)
+        except json.JSONDecodeError as error:
+            self.fail(f"stdout is not JSON ({error}): stdout={done.stdout!r} stderr={done.stderr!r}")
 
     def implement(self):
         """An uncommitted implementation, the way /speckit.implement leaves it."""
