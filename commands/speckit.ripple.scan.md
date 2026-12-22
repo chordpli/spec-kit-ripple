@@ -143,9 +143,14 @@ The blast radius also includes two kinds of dependent that are not code you can 
 
 When `--consumers` is given, each of those directories is readable: search it for what crosses the boundary (endpoint paths, field names, event names, enum values — not this repository's internal symbols) and read what you find, exactly as for a dependent inside the repository. A consumer you read this way is an ordinary code dependent. Only consumers outside the repository **and** outside every `--consumers` directory are "external".
 
-**Which version of a consumer.** A `--consumers` directory is read as it is checked out; record its branch and commit in the `Consumers Read` header line. When that checkout is itself on a branch made for the same work, it shows the consumer *after* its own adaptation — but the consumer that meets this change first is the one already released. Find it (`git -C {dir} merge-base HEAD {the consumer's default branch}`, then `git -C {dir} show {that commit}:{path}`) and read how it handles the changed contract. Where the released version would mishandle it, that version is the dependent at risk until the consumer's own change ships: report it as `non-code — the released {consumer}, until {its change} is deployed`, and name the deploy order that closes the window under `Verify by`.
+**Which version of a consumer.** A `--consumers` directory is read as it is checked out; record its branch and commit in the `Consumers Read` header line. When that checkout is itself on a branch made for the same work, it shows the consumer *after* its own adaptation — but the consumer that meets this change first is the one already released. The tip of the consumer's default branch is the closest thing to it that you can read: `git -C {dir} show {default branch}:{path}`. Record that commit in `Consumers Read` too. Then check both directions of the rollout, each with a worked case:
 
-The header's dependent count is the number of code dependents you read, counted by symbol, in this repository and in the `--consumers` directories. Non-code and external dependents are not counted — nothing was read.
+- the **released consumer against the new contract** (this repository deployed first), and
+- the **adapted consumer against the old contract** — the BASE version of this repository (the consumer deployed first, or this repository rolled back).
+
+Where a direction goes wrong, the dependent at risk is `non-code — the released {consumer}, until {its change} is deployed` (or the adapted consumer against the previous release of this repository). Under `Verify by`, write what actually closes the window: a deploy order when exactly one direction is safe, and otherwise the compatibility code that makes either order safe — never a deploy order that you have not checked from both sides.
+
+The header's dependent count is the number of code dependents you read, counted by symbol, in this repository and in the `--consumers` directories (a symbol read in two versions of a consumer counts once). Non-code and external dependents add nothing to the count.
 
 These dependents are where ripple effects manifest. Read them to understand what assumptions they make about the changed code. Trace at least one level of dependents for every changed file; when a finding looks CRITICAL, trace a second level (the dependents of the dependents).
 
@@ -328,6 +333,8 @@ Every finding, at any confidence, needs a concrete before and after that you rea
 - You can name the case, but whether the outcomes differ depends on something you cannot read (a consumer's code, production data, a runtime setting) → `Confidence: low`, stating what you could not read.
 - You cannot name a case → it is a hypothetical, out of scope. Do not report it.
 
+A change that adds a new path has no old code for that path, so "before" is not what the path used to do. It is what the rest of the system could rely on until now: every sibling path logs its outcome, every success leaves a record, every caller gets an error it can act on. The worked case is the one in which the new path breaks that — it succeeds and leaves no record, it fails and only a log line says so. That is a difference in outcome, and such a gap is a finding, not a comment on the quality of new code.
+
 ### Step 5: Generate ripple-report.md
 
 Create `ripple-report.md` in `FEATURE_DIR` (typically `specs/{feature}/ripple-report.md`) — or **merge into it** if it already exists:
@@ -351,7 +358,7 @@ For the header's `**Branch**` field, use `git rev-parse --abbrev-ref HEAD`; if i
 **Scanned-Commit**: `{full HEAD SHA at scan time}`
 **Scanned-Tree**: `{SNAPSHOT — the full tree SHA from Step 2a, or "unavailable"}`
 **Change Set**: {N} files changed | **Blast Radius**: {M} dependents checked
-**Consumers Read**: {each `--consumers` directory as given, with its branch and short commit — `../web-app (feat/x @ 1a2b3c4)` — or "none — consumers outside this repository were not read"}
+**Consumers Read**: {each `--consumers` directory as given, with the branch and short commit checked out and of the default branch read — `../web-app (feat/x @ 1a2b3c4; main @ 5d6e7f8)` — or "none — consumers outside this repository were not read"}
 **Findings**: {critical} critical, {warning} warning, {info} info (cumulative — never decremented)
 **Status**: {open} open, {planned} planned, {accepted} accepted-risk, {resolved} resolved, {mitigated} mitigated, {worsened} worsened, {stale} stale
 
