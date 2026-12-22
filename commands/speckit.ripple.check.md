@@ -86,6 +86,8 @@ Apply the user's filter if provided (severity or specific IDs).
 For each finding in scope:
 
 1. **Read the current code at both ends of the finding**: the `Affected` anchor (the code at risk) and the `Cause` (the change that put it at risk). A fix can land at either end or between them — a guard at the consumer, a correction at the source, a new test — and the two are usually different symbols, often different files. Locate each by **symbol**: line numbers may have drifted since the scan; the symbol anchor is authoritative. When the finding carries a `Resolution Strategy`, it names where the fix was planned: read that too.
+   - **Several `Affected` anchors**: verify each one. The finding is RESOLVED only when the consequence is gone at every anchor; gone at some → MITIGATED, naming the anchors that remain.
+   - **`Affected` is `non-code` or `external`**: there is nothing to re-read at that end. Read the `Cause`, then look through `since.changed` for the artifact the finding names under `Verify by`. Present and adequate → RESOLVED (or MITIGATED when it covers part of the risk); absent → the status stays as it is. Never mark such a finding STALE because "the file does not exist". When the handling can only live outside this repository (another team's code, a deploy procedure), say so in the check detail: "cannot be verified from this repository — if it is handled, record that with `/speckit.ripple.resolve R-{NNN}` and answer \"handled\"."
 2. **See what changed since the scan**: go through `since.changed` as a whole, not only the finding's own paths, and pick the files whose change bears on this finding — it touches the `Cause` or `Affected` symbol, the path between them, or a test of either. For each, `git diff {anchor} {NOW} -- {path}` shows exactly how it evolved since the scan — the fix, without the original implementation mixed in. A finding is "unchanged" only when nothing in `since.changed` bears on it; an empty diff on the `Affected` file alone proves nothing. A file renamed since the scan appears there under its new `path` with the finding's path as `old_path`; follow it: `git diff -M {anchor} {NOW} -- {old_path} {path}`. If the diff since the scan is unavailable (Step 1), skip this and judge from the current code and the finding's description. Judge from the current code, not the diff alone.
 3. **Evaluate resolution**:
 
@@ -157,13 +159,21 @@ Update the existing `ripple-report.md` in place:
 ## Next Steps
 
 - [ ] Decide — {IDs of `OPEN` and `WORSENED` findings, CRITICAL first}: run `/speckit.ripple.resolve`
-- [ ] Apply planned fixes — {IDs of `RESOLUTION_PLANNED` findings}: see `ripple-fixes.md`, then run `/speckit.ripple.check`
+- [ ] Apply planned fixes — {IDs of `RESOLUTION_PLANNED` findings}: run `/speckit.implement` (the fixes are unchecked tasks under "Ripple Fixes" in `tasks.md`; the plans are in `ripple-fixes.md`), then `/speckit.ripple.check`
 - [ ] Partial fixes to finish or accept — {IDs of `MITIGATED` findings}
 ```
 
    When no line is left, write "Nothing awaits action — every finding is RESOLVED, ACCEPTED_RISK or STALE."
 
-8. **Refresh `ripple-fixes.md`** (if it exists): regenerate it as a derived view of the updated report — keep only the plan entries for findings whose status is still `OPEN` or `RESOLUTION_PLANNED`; drop all others (their plans are finished, failed, or accepted). Update the header to `# Ripple Fixes — regenerated {date}` (this run's date) and keep the note `> Derived from ripple-report.md — fix plans still awaiting application. Status lives in the report, not here.` The file carries no status of its own — `ripple-report.md` is the sole status authority. If no plans remain, keep the header and write: "No fix plans awaiting application — see ripple-report.md for current finding status."
+8. **Sync the fix tasks in `tasks.md`** (if it exists): `/speckit.ripple.resolve` adds one `[R-{NNN}]` task per planned fix. Bring each in line with what this check found, touching no other task:
+
+   | Finding is now | Its `[R-{NNN}]` task |
+   |---|---|
+   | RESOLVED, MITIGATED or STALE | checked `[X]` — the planned work is done or moot, however it was applied; what remains of a MITIGATED finding is tracked in the report |
+   | OPEN again (planned fix not implemented, or applied without effect) | unchecked `[ ]`, so `/speckit.implement` still sees it |
+   | WORSENED | leave as it is — `/speckit.ripple.resolve` rewrites it when a new plan is chosen |
+
+9. **Refresh `ripple-fixes.md`** (if it exists): regenerate it as a derived view of the updated report — keep only the plan entries for findings whose status is still `OPEN` or `RESOLUTION_PLANNED`; drop all others (their plans are finished, failed, or accepted). Update the header to `# Ripple Fixes — regenerated {date}` (this run's date) and keep the note `> Derived from ripple-report.md — fix plans still awaiting application. Status lives in the report, not here.` The file carries no status of its own — `ripple-report.md` is the sole status authority. If no plans remain, keep the header and write: "No fix plans awaiting application — see ripple-report.md for current finding status."
 
 ### Step 6: Report
 

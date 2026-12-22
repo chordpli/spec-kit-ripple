@@ -30,12 +30,14 @@ Parse the user's input for optional arguments:
 | `critical` | Only report critical-severity findings |
 | `--diff` | Incremental scan — only files changed since the last scan |
 | `--base <ref>` | Compare against `<ref>` instead of the auto-detected base branch |
+| `--consumers <dir>[,<dir>...]` | Also read these directories — other repositories that consume this one (a client app, another service). They are searched for dependents; they are never diffed and never part of the change set |
 
 Examples:
 - `/speckit.ripple.scan` — full scan, all severities
 - `/speckit.ripple.scan critical` — critical issues only
 - `/speckit.ripple.scan --diff` — incremental scan on changed files
 - `/speckit.ripple.scan --base develop` — feature was branched off `develop`
+- `/speckit.ripple.scan --consumers ../web-app` — the API's web client is checked out next to this repository
 
 ## Workflow
 
@@ -128,7 +130,12 @@ For each file in the change set, find its **dependents** — the code that consu
 2. Search the repository for those symbols and import paths using language-appropriate patterns (`import`, `require`, `from`, `use`, `#include`, configuration references). Exclude only the changed hunks themselves — search the unchanged code of a changed file like any other file.
 3. **Read each candidate file.** A Blast Radius entry is valid only if you opened the dependent and confirmed it consumes the changed behavior. Never list a file you did not read.
 
-The blast radius also includes **non-code dependents** the diff puts at risk: data persisted by the prior version that the new code must still read, caches holding old-format values across a deploy, in-flight queue messages, and old-version instances running during a rolling deploy.
+The blast radius also includes two kinds of dependent that are not code you can open in this repository:
+
+- **Non-code dependents** the diff puts at risk: data persisted by the prior version that the new code must still read, caches holding old-format values across a deploy, in-flight queue messages, and old-version instances running during a rolling deploy.
+- **External consumers** of a contract the diff changes — an HTTP request or response, an event, a file or message format, the public API of a published package — whose code lives in another repository.
+
+When `--consumers` is given, each of those directories is readable: search it for what crosses the boundary (endpoint paths, field names, event names, enum values — not this repository's internal symbols) and read what you find, exactly as for a dependent inside the repository. A consumer you read this way is an ordinary code dependent. Only consumers outside the repository **and** outside every `--consumers` directory are "external".
 
 These dependents are where ripple effects manifest. Read them to understand what assumptions they make about the changed code. Trace at least one level of dependents for every changed file; when a finding looks CRITICAL, trace a second level (the dependents of the dependents).
 
@@ -153,6 +160,8 @@ Specific change (diff hunk) → Affected dependent (blast radius file) → Side 
 ```
 
 **Causation test**: Before reporting a finding, ask: *Would this problem exist in its current form and severity if the change had not been made?* If it existed and the change did not affect it — it is pre-existing, do NOT report it. If the change introduced it OR measurably worsened it — report it, stating the before/after severity delta.
+
+**Unit of a finding**: a finding is one *cause* (a change) producing one *consequence* (what goes wrong). The same consequence reaching several places — three callers that all now treat cents as dollars — is **one** finding, and its `Affected` lists every place. Different consequences of the same change (a wrong amount shown; a threshold that no longer fires) are separate findings, and so is the same consequence arising from different changes. Before writing the report, merge candidates that share a cause and a consequence; never split one to raise a count. The category is the one that names how the consequence fails — exactly one per finding, even when several could be argued.
 
 Work through all 9 categories for each change. Finding nothing in a category is the normal outcome for most diffs — move on; never invent a finding to fill a category. **Zero findings overall is a valid, successful result.**
 
@@ -296,13 +305,22 @@ For each finding, assign a severity:
 
 Severity reflects worst-case impact **if the side effect is real**; confidence is tracked separately. If you cannot confirm a suspected side effect actually fires, do not drop it and do not downgrade it — assign severity by impact-if-real and add a `Confidence: low` line to the finding stating what evidence you could not obtain. INFO is for confirmed side effects whose blast radius is trivial or already guarded — never a stand-in for uncertainty.
 
+**Consumers you cannot read.** For an external consumer you cannot verify anything on the consuming side, so do not guess at its code and do not write a finding per imagined consumer. Write at most one finding per changed contract, and judge it on the contract change itself, which you can read in the diff:
+
+| Contract change | Finding |
+|---|---|
+| **Breaking** — a field or value removed, renamed, retyped, or given a new meaning or unit; a new required input; a different status code or error shape for a case that already existed | Severity by impact-if-real, with `Confidence: low — consumer not read: {which consumer to check}` |
+| **Additive** — a new optional field, a new endpoint, a new value produced only on new code paths | INFO at most; no finding when nothing an existing consumer already receives has changed |
+
+Every finding, at any confidence, needs a concrete before and after that you read in the diff or the code. `Confidence: low` marks a side effect you could not confirm fires; it does not admit one you merely could not rule out — that is a hypothetical, and out of scope.
+
 ### Step 5: Generate ripple-report.md
 
 Create `ripple-report.md` in `FEATURE_DIR` (typically `specs/{feature}/ripple-report.md`) — or **merge into it** if it already exists:
 
 - Preserve every existing finding, its ID, its current status, and all Resolution History / Check History sections.
 - A full re-scan re-evaluates existing OPEN findings (update them in place) and **appends** newly discovered findings. It MUST NOT reset any non-OPEN finding back to OPEN, renumber anything, or drop history.
-- The header lines `Scanned`, `Baseline`, `Base-Ref`, `Scanned-Commit`, `Scanned-Tree`, `Change Set` and `Blast Radius` always describe the latest scan — overwrite them. `Scanned-Tree` is what the next `--diff` scan and `/speckit.ripple.check` compare against; record the SNAPSHOT from Step 2a, taken before this report was written.
+- The header lines `Scanned`, `Baseline`, `Base-Ref`, `Scanned-Commit`, `Scanned-Tree`, `Consumers Read`, `Change Set` and `Blast Radius` always describe the latest scan — overwrite them. `Scanned-Tree` is what the next `--diff` scan and `/speckit.ripple.check` compare against; record the SNAPSHOT from Step 2a, taken before this report was written.
 - Finding IDs are globally monotonic across all commands and modes: next ID = highest `R-{NNN}` present in the report + 1, never reused. Start at `R-001` only when no previous report exists.
 - If the scan ran with the `critical` filter, add a header note: `> critical-only scan — WARNING/INFO not analyzed; run a full scan to complete the matrix.`
 - Inversely, when a full scan (no `critical` filter) merges into a report carrying that note, remove the note and replace every "—" matrix cell with a real count now that WARNING/INFO have been analyzed.
@@ -318,6 +336,7 @@ For the header's `**Branch**` field, use `git rev-parse --abbrev-ref HEAD`; if i
 **Scanned-Commit**: `{full HEAD SHA at scan time}`
 **Scanned-Tree**: `{SNAPSHOT — the full tree SHA from Step 2a, or "unavailable"}`
 **Change Set**: {N} files changed | **Blast Radius**: {M} dependents checked
+**Consumers Read**: {the `--consumers` directories, or "none — consumers outside this repository were not read"}
 **Findings**: {critical} critical, {warning} warning, {info} info (cumulative — never decremented)
 **Status**: {open} open, {planned} planned, {accepted} accepted-risk, {resolved} resolved, {mitigated} mitigated, {worsened} worsened, {stale} stale
 
@@ -333,8 +352,9 @@ For the header's `**Branch**` field, use `git rev-parse --abbrev-ref HEAD`; if i
 
 - **Category**: {exactly one primary category}
 - **Cause**: {What specific change (file + diff hunk) introduced this side effect}
-- **Affected**: `{path/to/affected/file}` › `{symbol}` (≈line {N}) — the code that is now at risk
-- **Blast Radius**: `{other_affected_1}`, `{other_affected_2}`
+- **Affected**: `{path/to/affected/file}` › `{symbol}` (≈line {N}) — the code that is now at risk; one `path › symbol` per place, separated by `;`, when the same consequence reaches several. For a dependent that is not code here, write instead `non-code — {what exactly: rows written before this change in table X; instances of the previous release during a rolling deploy}` or `external — consumers of {the contract}`
+- **Verify by**: {the artifact that would show the risk is handled, and where it would appear — a migration or backfill, a compatibility branch in the reader, a contract test, a deploy-order note in a named runbook} _(include this line only when `Affected` is `non-code` or `external`: there is no code to re-read, so `/speckit.ripple.check` looks for this instead)_
+- **Blast Radius**: {dependents further downstream that inherit the consequence, if any — `path › symbol`}
 - **Before**: {How this behaved before the change — grounded in the removed hunk lines or the BASE version}
 - **After**: {How this behaves now — and why that's a problem}
 - **Why Tests Miss It**: {The concrete test gap — checked against the actual test suite}
@@ -379,7 +399,7 @@ For the header's `**Branch**` field, use `git rev-parse --abbrev-ref HEAD`; if i
 ## Next Steps
 
 - [ ] Decide — {IDs of `OPEN` and `WORSENED` findings, CRITICAL first}: run `/speckit.ripple.resolve`
-- [ ] Apply planned fixes — {IDs of `RESOLUTION_PLANNED` findings}: see `ripple-fixes.md`, then run `/speckit.ripple.check`
+- [ ] Apply planned fixes — {IDs of `RESOLUTION_PLANNED` findings}: run `/speckit.implement` (the fixes are unchecked tasks under "Ripple Fixes" in `tasks.md`; the plans are in `ripple-fixes.md`), then `/speckit.ripple.check`
 - [ ] Partial fixes to finish or accept — {IDs of `MITIGATED` findings}
 ````
 
