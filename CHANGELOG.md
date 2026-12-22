@@ -19,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `check` diffs each file against the scan snapshot, so it sees the fix on its own rather than mixed with the original implementation; its coverage warning uses the same snapshot. `check` never moves `Scanned-Tree`
 - Untracked files are part of the snapshot and appear in diffs as added content — no separate handling
 
-## [1.1.1] - 2026-12-21
+## [1.1.1] - 2026-12-22
 
 ### Fixed
 
