@@ -1,8 +1,9 @@
 ---
 description: "Interactively resolve ripple findings one by one — review cause, choose a fix strategy, and record a fix plan"
 scripts:
-  sh: scripts/bash/check-prerequisites.sh --json --paths-only
-  ps: scripts/powershell/check-prerequisites.ps1 -Json -PathsOnly
+  sh: ../../scripts/bash/check-prerequisites.sh --json --paths-only
+  ps: ../../scripts/powershell/check-prerequisites.ps1 -Json -PathsOnly
+  py: ../../scripts/python/check_prerequisites.py --json --paths-only
 ---
 
 # Ripple Resolve
@@ -40,7 +41,7 @@ Examples:
 
 ### Step 1: Load Context
 
-Run `{SCRIPT}` from the repository root and parse `FEATURE_DIR` from the JSON output. (If the `{SCRIPT}` placeholder was not substituted at install time, run `.specify/scripts/bash/check-prerequisites.sh --json --paths-only`, or on Windows `.specify/scripts/powershell/check-prerequisites.ps1 -Json -PathsOnly`.) Then load:
+Run `{SCRIPT}` from the repository root and parse `FEATURE_DIR` from the JSON output. (If the command above is still a placeholder in curly braces instead of a script path — older Spec Kit CLIs don't substitute it for extension commands — or the script it names does not exist, run `.specify/scripts/bash/check-prerequisites.sh --json --paths-only`, or on Windows `.specify/scripts/powershell/check-prerequisites.ps1 -Json -PathsOnly`.) Then load:
 
 - **Required**: `ripple-report.md` (from a previous scan)
 - **Required**: `tasks.md`, `spec.md`
@@ -114,7 +115,7 @@ Present your **recommended option** prominently with reasoning, then show all op
 | C | {description} | {effort / risk / limitation} |
 | Skip | Accept risk — document as known limitation | No code change; risk remains |
 
-Reply with the option letter (e.g., "A"), accept the recommendation ("yes"), or describe your own approach.
+Reply with the option letter (e.g., "A"), accept the recommendation ("yes"), "skip" to accept the risk, "later" to leave this finding undecided, or describe your own approach.
 ```
 
 **Option design rules:**
@@ -130,7 +131,8 @@ Reply with the option letter (e.g., "A"), accept the recommendation ("yes"), or 
 |-----------|--------|
 | Option letter ("A", "B", etc.) | Record that option as the chosen resolution |
 | "yes" / "recommended" | Use the recommended option |
-| "skip" | Mark as ACCEPTED_RISK with user's acknowledgment |
+| "skip" | Mark as ACCEPTED_RISK with user's acknowledgment — this is a decision, and it is terminal |
+| "later" / "defer" | Record nothing; the finding keeps its current status and is counted as Deferred in Step 4. Move to the next finding |
 | Free-form text | Interpret as a custom resolution strategy — confirm understanding before recording |
 | "stop" / "done" | End the loop early; remaining findings keep their current status |
 
@@ -138,7 +140,7 @@ If the response is ambiguous, ask for a quick clarification (does not count as a
 
 #### 3d: Record the Resolution Decision
 
-_Skipped in `--dry-run`._ After each accepted answer, immediately update `ripple-report.md`:
+_Skipped in `--dry-run`, and for a finding the user deferred ("later")._ After each accepted answer, immediately update `ripple-report.md`:
 
 1. Update the finding's status:
 
@@ -160,7 +162,7 @@ _Skipped in `--dry-run`._ After each accepted answer, immediately update `ripple
 
 #### 3e: Generate Implementation Guidance
 
-After recording the decision, output a brief implementation note for the chosen strategy:
+_Skipped for "later" (nothing was decided) and for "skip" (no code change follows)._ After recording the decision, output a brief implementation note for the chosen strategy:
 
 ```markdown
 ### Implementation for R-{NNN}
@@ -179,7 +181,7 @@ After recording the decision, output a brief implementation note for the chosen 
 
 #### 3f: Refresh the Fix-Plan File
 
-_Skipped in `--dry-run`._ After each recorded decision, regenerate `specs/{feature}/ripple-fixes.md` as a **derived view of the report**: one entry per finding that has a recorded plan and whose report status is `OPEN` or `RESOLUTION_PLANNED`. The file carries no status of its own — `ripple-report.md` is the sole status authority.
+_Skipped in `--dry-run`, and for a deferred finding._ After each recorded decision, regenerate `ripple-fixes.md` in `FEATURE_DIR` (typically `specs/{feature}/ripple-fixes.md`) as a **derived view of the report**: one entry per finding that has a recorded plan and whose report status is `OPEN` or `RESOLUTION_PLANNED`. The file carries no status of its own — `ripple-report.md` is the sole status authority.
 
 ```markdown
 # Ripple Fixes — regenerated {date}
@@ -205,7 +207,7 @@ _Skipped in `--dry-run`._ After each recorded decision, regenerate `specs/{featu
 - Write the plan for the finding just decided, replacing any previous plan for the same `R-{NNN}`
 - Carry over entries from the prior `ripple-fixes.md` (loaded in Step 1) for other findings whose status is still `OPEN` or `RESOLUTION_PLANNED`; drop all others — their plans are finished, failed, or accepted
 - If no entries remain after regeneration, keep the header and write: "No fix plans awaiting application — see ripple-report.md for current finding status."
-- After all resolutions, inform the user: "Fix plans saved to `specs/{feature}/ripple-fixes.md`. Run `/speckit.implement specs/{feature}/ripple-fixes.md` to apply them, or implement manually."
+- After all resolutions, and only if at least one fix plan was recorded in this session, inform the user — using the actual path of the file in `FEATURE_DIR`: "Fix plans saved to `{path to ripple-fixes.md}`. Run `/speckit.implement {path to ripple-fixes.md}` to apply them, or implement manually."
 
 Then proceed to the next finding: "Next: R-{NNN} — {title} [{severity}]"
 
@@ -223,11 +225,15 @@ _Skipped entirely in `--dry-run`._ After all findings are processed (or the user
 ```markdown
 ## Resolution History
 
-| Date | Scope | Resolved | Accepted Risk | Skipped | Still Open |
-|------|-------|----------|---------------|---------|------------|
+| Date | Scope | Planned | Accepted Risk | Deferred | Still Open |
+|------|-------|---------|---------------|----------|------------|
 | {prior rows unchanged} | | | | | |
 | {datetime} | {all/critical/R-NNN} | {count} | {count} | {count} | {count} |
 ```
+
+Column meanings, per session: **Planned** = findings set to `RESOLUTION_PLANNED`; **Accepted Risk** = findings set to `ACCEPTED_RISK`; **Deferred** = findings the user answered "later" (status unchanged); **Still Open** = findings in scope whose status is `OPEN` or `WORSENED` when the session ends — including deferred ones in that status and any not reached before "stop". Deferred and Still Open can overlap: a deferred `OPEN` finding counts in both, a deferred finding named by ID in another status (e.g. `MITIGATED`) only in Deferred.
+
+**Legacy header**: a table created before 1.1.1 is headed `Resolved | Accepted Risk | Skipped`. Rewrite that header row to the names above — the columns keep their positions and the existing rows stay as they are — and add this line directly under the table, once: `> Rows dated before {today} were written by Ripple 1.1.0 or earlier: "Planned" was then headed "Resolved" (it always counted planned fixes), and the "Deferred" column holds that version's "Skipped" count, which had no fixed definition.`
 
 **Deduplication rule**: Before writing, scan the report for existing `## Resolution History` headings. If more than one exists (from a prior bug), merge all rows into a single table under one heading and remove the duplicate.
 
@@ -238,7 +244,7 @@ _Skipped entirely in `--dry-run`._ After all findings are processed (or the user
 Output a completion summary:
 
 - Findings addressed in this session
-- Decisions made: {N} resolution planned, {N} risk accepted, {N} still open
+- Decisions made: {N} resolution planned, {N} risk accepted, {N} deferred, {N} still open
 - If all CRITICAL findings have a resolution: "All critical findings have resolution strategies. Implement fixes, then run `/speckit.ripple.check` to verify."
 - If CRITICAL findings remain OPEN: "{N} critical findings still need resolution."
 - Suggest next step: implement the fixes, then `/speckit.ripple.check`

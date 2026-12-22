@@ -3,7 +3,7 @@ schema_version: "1.0"
 extension:
   id: "ripple"
   name: "Ripple"
-  version: "1.1.0"
+  version: "1.1.1"
   description: "Detect side effects that tests can't catch after implementation — surface hidden ripple effects across 9 analysis categories"
   author: "chordpli"
   repository: "https://github.com/chordpli/spec-kit-ripple"
@@ -14,6 +14,9 @@ extension:
 
 requires:
   speckit_version: ">=0.2.0"
+  tools:
+    - name: "git"
+      required: true
 
 provides:
   commands:

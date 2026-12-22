@@ -3,7 +3,7 @@
 > Detect side effects that tests can't catch after implementation.
 
 ![Spec Kit >= 0.2.0](https://img.shields.io/badge/spec--kit-%3E%3D0.2.0-blue)
-![Version 1.1.0](https://img.shields.io/badge/version-1.1.0-green)
+![Version 1.1.1](https://img.shields.io/badge/version-1.1.1-green)
 ![License MIT](https://img.shields.io/badge/license-MIT-brightgreen)
 
 A [Spec Kit](https://github.com/github/spec-kit) community extension that analyzes your implementation for hidden ripple effects — the kind of side effects that pass all tests but break things in production.
@@ -65,23 +65,25 @@ Each finding traces a causal chain from the change to its impact:
 
 ## Fix-Induced Detection
 
-Fixes can create new problems. Ripple tracks this by re-scanning after each fix cycle:
+Fixes can create new problems. Ripple tracks this by re-verifying after each fix cycle — findings still awaiting action after each pass:
 
 ```
-1st scan:  3 critical, 5 warning, 3 info    → fix all
-2nd scan:  1 critical, 4 warning, 6 info    → new issues from fixes
-3rd scan:  0 critical, 1 warning, 4 info    → converging
+scan:       3 critical, 5 warning, 3 info    → plan and fix
+1st check:  1 critical, 4 warning, 6 info    → includes new issues from the fixes
+2nd check:  0 critical, 1 warning, 4 info    → converging
 ```
 
-This loop continues until findings stabilize. The `check` command explicitly scans for side effects introduced by the fixes themselves.
+This loop continues until nothing awaits action. The `check` command explicitly scans for side effects introduced by the fixes themselves and adds them to the report as new findings.
+
+`check` reports this breakdown in its convergence verdict. In the report header, the `Status` line tracks where findings stand, while the `Findings` line is cumulative — every finding ever recorded, by severity — and never goes down; a resolved finding stays in the report with its history.
 
 ## Installation
 
 ```bash
-specify extension add ripple --from https://github.com/chordpli/spec-kit-ripple/archive/refs/tags/v1.1.0.zip
+specify extension add ripple --from https://github.com/chordpli/spec-kit-ripple/archive/refs/tags/v1.1.1.zip
 ```
 
-Once Ripple is listed in the Spec Kit community catalog:
+Ripple is also listed in the Spec Kit community catalog. The catalog entry can lag behind the latest release — use the pinned URL above when you need a specific version:
 
 ```bash
 specify extension add ripple
@@ -120,7 +122,7 @@ For each finding, Ripple presents:
 2. 2-4 concrete resolution options with tradeoffs (minimal fix, structural fix, skip)
 3. A recommended option with reasoning
 
-You pick an option, describe your own approach, or skip. Decisions are recorded in `ripple-report.md`, and fix plans are saved to `specs/{feature}/ripple-fixes.md` — a derived view of the report holding only plans still awaiting application. Point `/speckit.implement` at that file to apply them, or implement manually.
+You pick an option, describe your own approach, accept the risk ("skip"), or leave the finding undecided ("later"). Decisions are recorded in `ripple-report.md`, and fix plans are saved to `specs/{feature}/ripple-fixes.md` — a derived view of the report holding only plans still awaiting application. Point `/speckit.implement` at that file to apply them, or implement manually.
 
 ### `/speckit.ripple.check`
 
@@ -168,7 +170,7 @@ The hook fires after *every* `/speckit.implement` run — including the one that
 Merge with confidence
 ```
 
-Spec Kit's core workflow goes from `/speckit.implement` directly to merge. This extension inserts a feedback loop after implementation: scan for side effects, decide how to fix them, verify the fixes, and repeat until findings stabilize.
+Spec Kit's core workflow goes from `/speckit.implement` directly to merge. This extension inserts a feedback loop after implementation: scan for side effects, decide how to fix them, verify the fixes, and repeat until nothing awaits action.
 
 ## Artifacts
 
@@ -183,7 +185,7 @@ Spec Kit's core workflow goes from `/speckit.implement` directly to merge. This 
 |-------|---------|
 | **CRITICAL** | Could cause data loss, security breach, or system outage in production |
 | **WARNING** | Likely to cause bugs, degraded performance, or operational issues |
-| **INFO** | Potential concern worth reviewing — may be intentional or low-risk |
+| **INFO** | A real side effect whose blast radius is trivial or already guarded — worth knowing, may be intentional |
 
 ## Complementary Perspectives
 
@@ -223,6 +225,7 @@ Ripple reads the full diff plus blast radius files. Larger change sets consume m
 | "Run `/speckit.tasks` first" | Generate tasks before running scan |
 | "Run `/speckit.ripple.scan` first" | Scan must run before resolve or check |
 | No findings generated | Confirm the implementation exists on disk and there are committed/staged/unstaged/untracked changes vs. the base branch; if your default branch isn't `main`/`master`/`develop`, pass `--base <ref>` |
+| Prerequisite script not found (`.specify/extensions/ripple/scripts/...`, or a bare `scripts/...` path) | Ripple 1.1.0 resolves the script to the wrong place on Spec Kit 0.12.6 and later, and on some older CLIs. Upgrade to Ripple 1.1.1 |
 | Command not available | Check `specify extension list`, restart agent session, reinstall |
 
 ## Requirements
@@ -242,4 +245,4 @@ MIT — see [LICENSE](LICENSE)
 
 ---
 
-*Extension Version: 1.1.0 | Spec Kit: >=0.2.0*
+*Extension Version: 1.1.1 | Spec Kit: >=0.2.0*

@@ -5,6 +5,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.1] - 2026-12-22
+
+### Fixed
+
+- Prerequisite script path: since Spec Kit 0.12.6 a bare `scripts/...` in an extension command's `scripts:` frontmatter resolves to the extension's own directory (`.specify/extensions/ripple/scripts/`), which Ripple does not ship, so `{SCRIPT}` pointed at a missing file in all three commands. Some older CLIs (0.4.0 among them) left the bare path unrewritten, which was just as wrong. The frontmatter now uses `../../scripts/...`, which resolves to Spec Kit's core scripts on old and new CLIs alike; the inline fallback also covers a substituted path that does not exist
+- `scan` analyzed Spec Kit's own artifacts as implementation: the feature directory (including `ripple-report.md` and `ripple-fixes.md`, which Ripple writes) and `.specify/` are now excluded from the change set, the `--diff` incremental set, and `check`'s coverage warning. Previously the report's presence kept the incremental set from ever being empty
+- `scan` severity rule contradicted Step 4 ("will likely break production" vs. worst-case impact if real); the rule now matches the impact-if-real definition, with doubt expressed only through `Confidence`. The INFO definition no longer reads as a marker of uncertainty
+- `scan --diff` stops when nothing is left to analyze after intersecting with the change set, instead of merging an empty analysis
+- `resolve` Resolution History: the `Resolved` column is renamed `Planned` (the command never resolves a finding) and the undefined `Skipped` column becomes `Deferred`; a pre-1.1.1 table has its header row rewritten in place, with a note that its older rows carry the old `Skipped` count
+- `resolve` no longer announces "Fix plans saved" when the session recorded none, and no longer prints implementation guidance for a finding whose risk was accepted
+- README: the fix-induced example showed severity counts falling, contradicting the cumulative `Findings` line; it now shows findings awaiting action per pass. Installation no longer says the catalog listing is pending. Troubleshooting covers the 1.1.0 script-path error
+
+### Added
+
+- `resolve` accepts "later" to leave a finding undecided — previously the only way to pass over a finding was "skip", which records `ACCEPTED_RISK`
+- `py:` prerequisite-script variant alongside `sh` and `ps`, for projects initialized with Python scripts
+- `extension.yml` declares the `git` tool requirement, matching the community catalog entry
+
+### Changed
+
+- `scan` and `resolve` write the report and the fix plans to `FEATURE_DIR` as reported by Spec Kit, rather than assuming `specs/{feature}/`
+- Exclude pathspecs are anchored at the repository root and matched literally
+
 ## [1.1.0] - 2026-07-05
 
 ### Added
@@ -35,8 +58,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Affected` field anchors on file + symbol (not just a line number) so `check` can relocate findings after fixes shift lines
 - Renames/copies (`R`/`C`), type changes (`T`), binary files, and submodule bumps are handled explicitly in the change set
 - Optional context now follows Spec Kit artifacts (`AVAILABLE_DOCS`, `checklists/` directory); dropped the non-existent singular `checklist.md`; `blueprint.md` is now labeled as coming from the spec-kit-blueprint companion extension
-- `extension.yml` declares catalog metadata: `effect: read-write` and `category: code`
-- `extension.yml` declares `effect: read-write`; `resolve` description clarified to "record a fix plan" (the command never auto-applies code changes)
+- `extension.yml` declares catalog metadata: `effect: read-write` and `category: code`; `resolve` description clarified to "record a fix plan" (the command never auto-applies code changes)
 
 ### Fixed
 
