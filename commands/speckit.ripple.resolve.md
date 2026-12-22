@@ -222,7 +222,7 @@ _Skipped in `--dry-run`, for a deferred finding, and for "skip" or "handled" whe
 
 #### 3g: Add the Fix to tasks.md
 
-_Skipped in `--dry-run`. For "later" nothing is done; for "skip" and "handled" only the last paragraph of this step applies (removing a task that is no longer needed)._ `/speckit.implement` executes the unchecked tasks of `tasks.md` and reads nothing else, so a planned fix reaches it only as a task. After 3f, update `tasks.md` in `FEATURE_DIR`:
+_Skipped in `--dry-run`. For "later" nothing is done; for "skip" and "handled" only the paragraph below that deletes an `[R-{NNN}]` task no longer needed applies._ `/speckit.implement` executes the unchecked tasks of `tasks.md` and reads nothing else, so a planned fix reaches it only as a task. After 3f, update `tasks.md` in `FEATURE_DIR`:
 
 1. Find the section whose heading ends in `Ripple Fixes`. If there is none, create it at the end of the file: `## Phase {N}: Ripple Fixes` with N one higher than the last phase number, or plain `## Ripple Fixes` when the file does not number its phases or has none.
 2. Add one unchecked task for the finding, in the format the file already uses, numbered after the highest task ID in the file:
