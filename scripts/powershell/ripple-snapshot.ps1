@@ -269,7 +269,9 @@ $result = [ordered]@{
 
 # Escape everything outside ASCII so the bytes on stdout mean the same thing
 # whatever code page the caller reads them with.
-$json = $result | ConvertTo-Json -Depth 6 -Compress
-$json = [regex]::Replace($json, '[^\x00-\x7F]', { param($match) '\u{0:x4}' -f [int][char]$match.Value })
-[Console]::Out.Write($json + "`n")
+# (Not named $json: PowerShell variables are case-insensitive, and that is the
+# -Json switch parameter.)
+$payload = $result | ConvertTo-Json -Depth 6 -Compress
+$payload = [regex]::Replace($payload, '[^\x00-\x7F]', { param($match) '\u{0:x4}' -f [int][char]$match.Value })
+[Console]::Out.Write($payload + "`n")
 Restore-Console
