@@ -97,7 +97,7 @@ If the finding is `WORSENED` (a previous fix attempt backfired), also present th
 
 #### 3b: Analyze and Present Resolution Options
 
-Read the affected code — locate each file and symbol from the finding's `Affected` anchors — and its dependents, and read the `Cause` as well: the fix may belong at either end. When `Affected` is `non-code` or `external` there is no code to open at that end: read the `Cause` and the code that reads or writes the data or contract in question, and build the options from what can be done on this side — a compatibility reader, a migration or backfill, a versioned or additive contract, an ordering constraint on the deploy. Based on the actual codebase state, generate 2–4 resolution options. Each option must be:
+Read the affected code — locate each file and symbol from the finding's `Affected` anchors — and its dependents, and read the `Cause` as well: the fix may belong at either end. When `Affected` is `non-code` or `external` there is no code to open at that end: read the `Cause` and the code that reads or writes the data or contract in question, and build the options from what can be done on this side — a compatibility reader, a migration or backfill, a versioned or additive contract, an ordering constraint on the deploy. An anchor inside a `Consumers Read` directory (listed in the report header) is code in another repository: read it, but offer only options that change this repository, and say in the tradeoff when the better fix belongs in the consumer — once it is made there, `/speckit.ripple.check` re-reads that directory. Based on the actual codebase state, generate 2–4 resolution options. Each option must be:
 
 - **Concrete** — specific enough to implement, not vague advice
 - **Distinct** — each option represents a genuinely different strategy, not variations of the same fix
@@ -191,7 +191,7 @@ _Skipped for "later" (nothing was decided), and for "skip" and "handled" (no cod
 
 #### 3f: Refresh the Fix-Plan File
 
-_Skipped in `--dry-run`, and for a deferred finding._ After each recorded decision, regenerate `ripple-fixes.md` in `FEATURE_DIR` (typically `specs/{feature}/ripple-fixes.md`) as a **derived view of the report**: one entry per finding that has a recorded plan and whose report status is `OPEN` or `RESOLUTION_PLANNED`. The file carries no status of its own — `ripple-report.md` is the sole status authority.
+_Skipped in `--dry-run`, for a deferred finding, and for "skip" or "handled" when no `ripple-fixes.md` exists yet (there is no plan to list or drop)._ After each recorded decision, regenerate `ripple-fixes.md` in `FEATURE_DIR` (typically `specs/{feature}/ripple-fixes.md`) as a **derived view of the report**: one entry per finding that has a recorded plan and whose report status is `OPEN` or `RESOLUTION_PLANNED`. The file carries no status of its own — `ripple-report.md` is the sole status authority.
 
 ```markdown
 # Ripple Fixes — regenerated {date}
@@ -222,7 +222,7 @@ _Skipped in `--dry-run`, and for a deferred finding._ After each recorded decisi
 
 _Skipped in `--dry-run`, and for a finding with no planned code change ("later", "skip", "handled")._ `/speckit.implement` executes the unchecked tasks of `tasks.md` and reads nothing else, so a planned fix reaches it only as a task. After 3f, update `tasks.md` in `FEATURE_DIR`:
 
-1. Find the section `## Phase {N}: Ripple Fixes`. If it does not exist, create it at the end of the file, with N one higher than the last phase number in the file (omit the number if the file does not number its phases).
+1. Find the section whose heading ends in `Ripple Fixes`. If there is none, create it at the end of the file: `## Phase {N}: Ripple Fixes` with N one higher than the last phase number, or plain `## Ripple Fixes` when the file does not number its phases or has none.
 2. Add one unchecked task for the finding, in the format the file already uses, numbered after the highest task ID in the file:
 
 ```markdown

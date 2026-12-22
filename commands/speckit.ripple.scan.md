@@ -143,6 +143,8 @@ The blast radius also includes two kinds of dependent that are not code you can 
 
 When `--consumers` is given, each of those directories is readable: search it for what crosses the boundary (endpoint paths, field names, event names, enum values — not this repository's internal symbols) and read what you find, exactly as for a dependent inside the repository. A consumer you read this way is an ordinary code dependent. Only consumers outside the repository **and** outside every `--consumers` directory are "external".
 
+**Which version of a consumer.** A `--consumers` directory is read as it is checked out; record its branch and commit in the `Consumers Read` header line. When that checkout is itself on a branch made for the same work, it shows the consumer *after* its own adaptation — but the consumer that meets this change first is the one already released. Find it (`git -C {dir} merge-base HEAD {the consumer's default branch}`, then `git -C {dir} show {that commit}:{path}`) and read how it handles the changed contract. Where the released version would mishandle it, that version is the dependent at risk until the consumer's own change ships: report it as `non-code — the released {consumer}, until {its change} is deployed`, and name the deploy order that closes the window under `Verify by`.
+
 The header's dependent count is the number of code dependents you read, counted by symbol, in this repository and in the `--consumers` directories. Non-code and external dependents are not counted — nothing was read.
 
 These dependents are where ripple effects manifest. Read them to understand what assumptions they make about the changed code. Trace at least one level of dependents for every changed file; when a finding looks CRITICAL, trace a second level (the dependents of the dependents).
@@ -313,12 +315,12 @@ For each finding, assign a severity:
 
 Severity reflects worst-case impact **if the side effect is real**; confidence is tracked separately. If you cannot confirm a suspected side effect actually fires, do not drop it and do not downgrade it — assign severity by impact-if-real and add a `Confidence: low` line to the finding stating what evidence you could not obtain. INFO is for confirmed side effects whose blast radius is trivial or already guarded — never a stand-in for uncertainty.
 
-**Consumers you cannot read.** For an external consumer you cannot verify anything on the consuming side, so do not guess at its code and do not write a finding per imagined consumer. Write at most one finding per changed contract, and judge it on the contract change itself, which you can read in the diff:
+**Consumers you cannot read.** For an external consumer you cannot verify anything on the consuming side, so do not guess at its code and do not write a finding per imagined consumer: all the unread consumers of one changed contract are a single `external` anchor. The unit rule still decides how many findings there are — one per consequence. Judge each on the contract change itself, which you can read in the diff:
 
 | Contract change | Finding |
 |---|---|
 | **Breaking** — a field or value removed, renamed, retyped, or given a new meaning or unit; a new required input; a different status code or error shape for a case that already existed | Severity by impact-if-real, with `Confidence: low — consumer not read: {which consumer to check}` |
-| **Additive** — a new optional field, a new endpoint, a new value produced only on new code paths | INFO at most; no finding when nothing an existing consumer already receives has changed |
+| **Additive** — a new optional field, a new endpoint, a new value produced only on new code paths | No finding, unless you can give a worked case in which an existing consumer receives something it did not before (a new enum value in a list it already reads, a new event type on a stream it already subscribes to); then severity by the table as usual, with `Confidence: low` |
 
 Every finding, at any confidence, needs a concrete before and after that you read in the diff or the code. The test for both is one worked case: name an input, a stored state or a sequence of events that this system can plausibly meet, and say what the old code did with it and what the new code does.
 
@@ -348,7 +350,7 @@ For the header's `**Branch**` field, use `git rev-parse --abbrev-ref HEAD`; if i
 **Scanned-Commit**: `{full HEAD SHA at scan time}`
 **Scanned-Tree**: `{SNAPSHOT — the full tree SHA from Step 2a, or "unavailable"}`
 **Change Set**: {N} files changed | **Blast Radius**: {M} dependents checked
-**Consumers Read**: {the `--consumers` directories, or "none — consumers outside this repository were not read"}
+**Consumers Read**: {each `--consumers` directory as given, with its branch and short commit — `../web-app (feat/x @ 1a2b3c4)` — or "none — consumers outside this repository were not read"}
 **Findings**: {critical} critical, {warning} warning, {info} info (cumulative — never decremented)
 **Status**: {open} open, {planned} planned, {accepted} accepted-risk, {resolved} resolved, {mitigated} mitigated, {worsened} worsened, {stale} stale
 
@@ -364,7 +366,7 @@ For the header's `**Branch**` field, use `git rev-parse --abbrev-ref HEAD`; if i
 
 - **Category**: {exactly one primary category}
 - **Cause**: {What specific change (file + diff hunk) introduced this side effect}
-- **Affected**: `{path/to/affected/file}` › `{symbol}` (≈line {N}) — the code that is now at risk; one `path › symbol` per place, separated by `;`, when the same consequence reaches several. For a dependent that is not code here, write `non-code — {what exactly: rows written before this change in table X; instances of the previous release during a rolling deploy}` or `external — consumers of {the contract}`. When code in this repository hands that data or contract over unchecked (the function that reads the cache, the handler that builds the response), list it as well, first: it is where a fix on this side would go
+- **Affected**: `{path/to/affected/file}` › `{symbol}` (≈line {N}) — the code that is now at risk; one `path › symbol` per place, separated by `;`, when the same consequence reaches several. A place inside a `--consumers` directory is written with the directory as it was given (`../web-app/src/api.ts › fetchOrder`). For a dependent that is not code here, write `non-code — {what exactly: rows written before this change in table X; instances of the previous release during a rolling deploy}` or `external — consumers of {the contract}`. When code in this repository hands that data or contract over unchecked (the function that reads the cache, the handler that builds the response), list it as well, first: it is where a fix on this side would go
 - **Verify by**: {the artifact that would show the risk is handled, and where it would appear — a migration or backfill, a compatibility branch in the reader, a contract test, a deploy-order note in a named runbook} _(include this line only when `Affected` is `non-code` or `external`: there is no code to re-read, so `/speckit.ripple.check` looks for this instead)_
 - **Blast Radius**: {dependents further downstream that inherit the consequence, if any — `path › symbol`}
 - **Before**: {How this behaved before the change — grounded in the removed hunk lines or the BASE version}
