@@ -134,7 +134,7 @@ When `Affected` is `non-code` or `external`, the risk may already be taken care 
 | Option letter ("A", "B", etc.) | Record that option as the chosen resolution |
 | "yes" / "recommended" | Use the recommended option |
 | "skip" | Mark as ACCEPTED_RISK with user's acknowledgment — this is a decision, and it is terminal |
-| "handled" + where | Only for a finding whose `Affected` is `non-code` or `external`: check that the statement is about **this** finding — it names something that deals with the dependent in `Affected` or matches `Verify by` (a client that reads the new field handles an API finding; it says nothing about a stale cache). If it is about something else, or gives no "where", say what this finding would need and ask again. If it fits, mark as RESOLVED on the user's statement (3d). For a finding anchored in code, do not accept it — the code can be checked, so tell the user to run `/speckit.ripple.check` instead |
+| "handled" + where | Only for a finding whose `Affected` is `non-code` or `external`: check that the statement is about **this** finding — it names something that deals with the dependent in `Affected` or matches `Verify by` (a client that reads the new field handles an API finding; it says nothing about a stale cache). If it is about something else, or gives no "where", say what this finding would need and ask again. If it fits, mark as RESOLVED on the user's statement (3d). If it deals with only part of what the finding describes — one direction of a version mismatch but not the rollback, one of several `non-code` entries — record `MITIGATED` instead, with the same `Resolution` line plus what remains. For a finding anchored in code, do not accept it — the code can be checked, so tell the user to run `/speckit.ripple.check` instead |
 | "later" / "defer" | Record nothing; the finding keeps its current status and is counted as Deferred in Step 4. Move to the next finding |
 | Free-form text | Interpret as a custom resolution strategy — confirm understanding before recording |
 | "stop" / "done" | End the loop early; remaining findings keep their current status |
@@ -229,7 +229,7 @@ _Skipped in `--dry-run`, and for a finding with no planned code change ("later",
 - [ ] T{NNN} [R-{NNN}] {the fix in one imperative sentence} in {primary file path}; {how it is verified — the test to add or the check to run, with its path} (plan: ripple-fixes.md › R-{NNN})
 ```
 
-   `/speckit.implement` does not open `ripple-fixes.md` on its own, so the task line must be enough to do the work: name every file to change and the verification, not only the first file.
+   `/speckit.implement` does not open `ripple-fixes.md` on its own, so the task line must be enough to do the work: name every file to change and the verification, not only the first file. For the verification, use what this project already runs — the test command in `plan.md` or the way the existing tests are invoked — not a tool you have not seen in the repository.
 
 3. If a task tagged `[R-{NNN}]` already exists — the finding was planned before — rewrite that task for the new plan and uncheck it; never add a second task for the same finding.
 4. Touch nothing else in `tasks.md`: no renumbering, no changes to existing tasks or their checkboxes.
