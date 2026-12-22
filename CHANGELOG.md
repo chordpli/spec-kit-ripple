@@ -13,6 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Scanned-Tree` header in `ripple-report.md` — the working-tree snapshot taken by the scan. The `Baseline` line now carries the full SHA and a new `Base-Ref` line names the base branch; `scan --diff` and `check` reuse them instead of detecting the base again
 - Test suite (`tests/`) that runs one contract against both script implementations, plus manifest/doc consistency checks; CI on Linux, macOS (including the system bash 3.2) and Windows (PowerShell 7 and Windows PowerShell 5.1)
 
+### Fixed
+
+- `check` re-read only the finding's `Affected` anchor, while a fix usually lands at the `Cause`, in another symbol or file — a fixed finding could be judged "unchanged". It now reads both ends and goes through everything that changed since the scan
+- `scan` left the unchanged functions of a changed file out of the blast radius ("files outside the change set"); a dependent is now defined by the code, not by the file
+- `scan` dropped a finding whenever a test touched the changed behavior, including tests that assert that behavior on purpose. A finding is dropped only when a test would fail if the side effect occurred
+- `## Next Steps` kept pointing at finished work after `check`. The section is now derived from the finding statuses and rewritten by `scan`, `resolve` and `check` alike
+- `check` had no verdict for a planned fix that reduces the risk without removing it (read literally it was WORSENED); it is MITIGATED
+
 ### Changed
 
 - `scan --diff` anchors on `Scanned-Tree` instead of `Scanned-Commit`. With an uncommitted implementation HEAD does not move between scans, so the commit anchor reported the whole implementation as "changed since the last scan" and an incremental scan was a full scan. Reports written by 1.1.x are still accepted (their commit is used as the anchor, which over-reports)

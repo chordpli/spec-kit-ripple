@@ -237,7 +237,17 @@ Column meanings, per session: **Planned** = findings set to `RESOLUTION_PLANNED`
 
 **Deduplication rule**: Before writing, scan the report for existing `## Resolution History` headings. If more than one exists (from a prior bug), merge all rows into a single table under one heading and remove the duplicate.
 
-3. Update the Next Steps section to reflect remaining work
+3. Rewrite the `## Next Steps` section from the current statuses — one line per group, leaving out a group with no findings:
+
+   ```markdown
+   ## Next Steps
+
+   - [ ] Decide — {IDs of `OPEN` and `WORSENED` findings, CRITICAL first}: run `/speckit.ripple.resolve`
+   - [ ] Apply planned fixes — {IDs of `RESOLUTION_PLANNED` findings}: see `ripple-fixes.md`, then run `/speckit.ripple.check`
+   - [ ] Partial fixes to finish or accept — {IDs of `MITIGATED` findings}
+   ```
+
+   When no line is left, write "Nothing awaits action — every finding is RESOLVED, ACCEPTED_RISK or STALE."
 
 ### Step 5: Report
 

@@ -85,8 +85,8 @@ Apply the user's filter if provided (severity or specific IDs).
 
 For each finding in scope:
 
-1. **Read the current file** at the referenced path and locate the referenced **symbol** — line numbers may have drifted since the scan; the symbol anchor is authoritative.
-2. **See what changed since the scan**: if the file is in `since.changed`, `git diff {anchor} {NOW} -- {path}` shows exactly how it evolved since the scan — the fix, without the original implementation mixed in. A file renamed since the scan appears there under its new `path` with the finding's path as `old_path`; follow it: `git diff -M {anchor} {NOW} -- {old_path} {path}`. If the diff since the scan is unavailable (Step 1), skip this and judge from the current code and the finding's description. Judge from the current code, not the diff alone.
+1. **Read the current code at both ends of the finding**: the `Affected` anchor (the code at risk) and the `Cause` (the change that put it at risk). A fix can land at either end or between them — a guard at the consumer, a correction at the source, a new test — and the two are usually different symbols, often different files. Locate each by **symbol**: line numbers may have drifted since the scan; the symbol anchor is authoritative. When the finding carries a `Resolution Strategy`, it names where the fix was planned: read that too.
+2. **See what changed since the scan**: go through `since.changed` as a whole, not only the finding's own paths, and pick the files whose change bears on this finding — it touches the `Cause` or `Affected` symbol, the path between them, or a test of either. For each, `git diff {anchor} {NOW} -- {path}` shows exactly how it evolved since the scan — the fix, without the original implementation mixed in. A finding is "unchanged" only when nothing in `since.changed` bears on it; an empty diff on the `Affected` file alone proves nothing. A file renamed since the scan appears there under its new `path` with the finding's path as `old_path`; follow it: `git diff -M {anchor} {NOW} -- {old_path} {path}`. If the diff since the scan is unavailable (Step 1), skip this and judge from the current code and the finding's description. Judge from the current code, not the diff alone.
 3. **Evaluate resolution**:
 
 | Verdict | Condition | New Status |
@@ -97,7 +97,7 @@ For each finding in scope:
 | **WORSENED** | The fix attempt introduced additional problems or the original issue expanded | WORSENED |
 | **STALE** | The referenced file/line no longer exists (deleted or heavily refactored) | STALE |
 
-For findings entering as `RESOLUTION_PLANNED`: if the planned fix was implemented and eliminates the side effect → RESOLVED; implemented but ineffective or harmful → WORSENED (describe what happened); not implemented at all → back to OPEN with the note "planned fix not yet implemented" (keep the recorded strategy).
+For findings entering as `RESOLUTION_PLANNED`: if the planned fix was implemented and eliminates the side effect → RESOLVED; implemented and reduces the risk without eliminating it → MITIGATED (state what remains); implemented but harmful, or the side effect grew → WORSENED (describe what happened); implemented with no effect on the side effect → OPEN with the note "planned fix applied, side effect unchanged"; not implemented at all → back to OPEN with the note "planned fix not yet implemented" (keep the recorded strategy).
 
 4. **For WORSENED findings**: Describe what changed and what new risk was introduced
 5. **For STALE findings**: Attempt to locate the code in its new location; if found, re-evaluate; if not found, mark as STALE with a note
@@ -151,7 +151,19 @@ Update the existing `ripple-report.md` in place:
 
 **Deduplication rule**: Before writing, scan the report for existing `## Check History` headings. If more than one exists (from a prior bug), merge all rows into a single table under one heading and remove the duplicate.
 
-7. **Refresh `ripple-fixes.md`** (if it exists): regenerate it as a derived view of the updated report — keep only the plan entries for findings whose status is still `OPEN` or `RESOLUTION_PLANNED`; drop all others (their plans are finished, failed, or accepted). Update the header to `# Ripple Fixes — regenerated {date}` (this run's date) and keep the note `> Derived from ripple-report.md — fix plans still awaiting application. Status lives in the report, not here.` The file carries no status of its own — `ripple-report.md` is the sole status authority. If no plans remain, keep the header and write: "No fix plans awaiting application — see ripple-report.md for current finding status."
+7. **Rewrite `## Next Steps`** from the updated statuses, so it never points at work that is finished — one line per group, leaving out a group with no findings:
+
+```markdown
+## Next Steps
+
+- [ ] Decide — {IDs of `OPEN` and `WORSENED` findings, CRITICAL first}: run `/speckit.ripple.resolve`
+- [ ] Apply planned fixes — {IDs of `RESOLUTION_PLANNED` findings}: see `ripple-fixes.md`, then run `/speckit.ripple.check`
+- [ ] Partial fixes to finish or accept — {IDs of `MITIGATED` findings}
+```
+
+   When no line is left, write "Nothing awaits action — every finding is RESOLVED, ACCEPTED_RISK or STALE."
+
+8. **Refresh `ripple-fixes.md`** (if it exists): regenerate it as a derived view of the updated report — keep only the plan entries for findings whose status is still `OPEN` or `RESOLUTION_PLANNED`; drop all others (their plans are finished, failed, or accepted). Update the header to `# Ripple Fixes — regenerated {date}` (this run's date) and keep the note `> Derived from ripple-report.md — fix plans still awaiting application. Status lives in the report, not here.` The file carries no status of its own — `ripple-report.md` is the sole status authority. If no plans remain, keep the header and write: "No fix plans awaiting application — see ripple-report.md for current finding status."
 
 ### Step 6: Report
 

@@ -122,10 +122,10 @@ An incremental scan anchors on the snapshot the previous scan recorded, not on a
 
 #### 2c: Identify the Blast Radius
 
-For each file in the change set, find its **dependents** — files outside the change set that consume it:
+For each file in the change set, find its **dependents** — the code that consumes what changed. A dependent is defined by the code, not by the file: a function in another file, and equally an unchanged function in a file that is itself in the change set. A large file with one changed function still has every other function in it as a candidate dependent.
 
 1. From each diff hunk, collect the changed exported symbols (function/class/constant names) and the module's import path or basename.
-2. Search the repository for those symbols and import paths using language-appropriate patterns (`import`, `require`, `from`, `use`, `#include`, configuration references), excluding the change set itself.
+2. Search the repository for those symbols and import paths using language-appropriate patterns (`import`, `require`, `from`, `use`, `#include`, configuration references). Exclude only the changed hunks themselves — search the unchanged code of a changed file like any other file.
 3. **Read each candidate file.** A Blast Radius entry is valid only if you opened the dependent and confirmed it consumes the changed behavior. Never list a file you did not read.
 
 The blast radius also includes **non-code dependents** the diff puts at risk: data persisted by the prior version that the new code must still read, caches holding old-format values across a deploy, in-flight queue messages, and old-version instances running during a rolling deploy.
@@ -378,10 +378,12 @@ For the header's `**Branch**` field, use `git rev-parse --abbrev-ref HEAD`; if i
 
 ## Next Steps
 
-- [ ] Address CRITICAL findings before merging
-- [ ] Review WARNING findings with the team
-- [ ] Run `/speckit.ripple.check` after fixes to verify resolution
+- [ ] Decide — {IDs of `OPEN` and `WORSENED` findings, CRITICAL first}: run `/speckit.ripple.resolve`
+- [ ] Apply planned fixes — {IDs of `RESOLUTION_PLANNED` findings}: see `ripple-fixes.md`, then run `/speckit.ripple.check`
+- [ ] Partial fixes to finish or accept — {IDs of `MITIGATED` findings}
 ````
+
+`## Next Steps` is derived from the finding statuses, never edited by hand: every command that changes a status rewrites the whole section from the current statuses, in the form above. Leave out a line that has no findings; when no line is left, write "Nothing awaits action — every finding is RESOLVED, ACCEPTED_RISK or STALE."
 
 As a finding moves through its lifecycle, `resolve` appends a `**Resolution Strategy**` line and `check` appends a `**Resolution**` line to the finding block — a mature finding carries the base fields above plus these.
 
@@ -398,7 +400,7 @@ Output a summary:
 - **Delta-anchored (MOST IMPORTANT)**: Every finding MUST be causally linked to a specific change in the implementation diff. If a problem existed before the change and the change did not affect it, do NOT report it; if the change introduced or measurably worsened it, report it. Pre-existing issues, general code smells, and hypothetical future problems are out of scope. This is not a code review.
 - **Before/After grounded in evidence**: Each finding must describe behavior BEFORE and AFTER the change, and the before-state must be grounded in code you actually read — the removed (`-`) hunk lines or the baseline version via `git show {BASE}:{path}`. If you cannot ground both states, it is a general observation, not a side effect — do not report it.
 - **Evidence-based**: Every finding must reference both the causing change (diff hunk — or the file-level add/delete/rename/submodule bump where no hunks exist) AND the affected code (file, symbol, approximate line). No vague warnings.
-- **Why Tests Miss It, concretely**: Before writing this field, search the test suite for the changed symbols. If a test already covers the side effect, drop the finding — the goal is to find what tests *miss*. Otherwise name the concrete gap (fixture too small, dependency mocked away, boundary not exercised, timing/order not reproduced) — never just "untested".
+- **Why Tests Miss It, concretely**: Before writing this field, search the test suite for the changed symbols. Drop a finding only when a test would **fail if the side effect occurred** — it exercises the dependent and asserts the consequence does not happen. A test that asserts the changed behavior itself ("the error is swallowed", "the function returns cents") is not coverage of the side effect: it pins the cause in place and says nothing about what that behavior does downstream. Keep the finding and say so in this field — the goal is to find what tests *miss*. Otherwise name the concrete gap (fixture too small, dependency mocked away, boundary not exercised, timing/order not reproduced) — never just "untested".
 - **One primary category per finding**: Assign exactly one category — the *mechanism* of the side effect; mention secondary lenses in prose only (for the Data Flow / Interface Contract boundary, see Category 3).
 - **Zero findings ≠ empty scan**: A zero-finding report is valid only when the diff was non-empty and fully analyzed. An empty or failed diff aborts with an explanation — never a clean report.
 - **Status vocabulary (one state machine; each command owns its transitions)**: Non-terminal = `OPEN`, `RESOLUTION_PLANNED`, `MITIGATED`, `WORSENED` (check re-verifies all of these; resolve queues `OPEN`/`WORSENED` by default); terminal = `RESOLVED`, `ACCEPTED_RISK`, `STALE` (skipped unless explicitly named by ID). scan creates findings as OPEN; resolve sets RESOLUTION_PLANNED or ACCEPTED_RISK; check sets RESOLVED, MITIGATED, WORSENED, STALE — or back to OPEN.
