@@ -183,7 +183,7 @@ Spec Kit's core workflow goes from `/speckit.implement` directly to merge. This 
 |------|-----------|---------|
 | `specs/{feature}/ripple-report.md` | `scan`, updated by `resolve` and `check` | Side effect findings, resolution history, check history |
 | `specs/{feature}/ripple-fixes.md` | `resolve`, refreshed by `check` | Fix plans still awaiting application — a derived view of the report (status lives only in `ripple-report.md`) |
-| `specs/{feature}/tasks.md` (Spec Kit's own file) | `resolve` adds, `check` ticks off | One `[R-NNN]` task per planned fix, under a "Ripple Fixes" phase — this is how `/speckit.implement` picks the fixes up. Ripple touches no other task |
+| `specs/{feature}/tasks.md` (Spec Kit's own file) | `resolve` adds, rewrites or removes; `check` checks or unchecks | One `[R-NNN]` task per planned fix, under a "Ripple Fixes" phase — this is how `/speckit.implement` picks the fixes up. `check` ticks the task off when the fix is verified and unchecks it when the fix was never applied. Ripple touches no other task |
 
 ## Severity Levels
 
