@@ -54,7 +54,7 @@ Then load from `FEATURE_DIR`:
 
 **Planned fixes not yet verified.** If the previous report has findings in `RESOLUTION_PLANNED`, stop here before doing anything else and tell the user:
 
-> Planned fixes not yet verified: {IDs}. `/speckit.ripple.check` verifies them against the snapshot of the last scan, and also analyzes what the fixes themselves changed. A new scan replaces that snapshot, so `check` could no longer diff the fixes and would have to judge them from the current code alone. Run `/speckit.ripple.check` now; scan again afterwards only if code unrelated to the fixes changed as well. Or reply "scan anyway" to scan now.
+> Planned fixes not yet applied or verified: {IDs}. `/speckit.ripple.check` verifies them against the snapshot of the last scan, and also analyzes what the fixes themselves changed. A new scan replaces that snapshot, so `check` could no longer diff the fixes and would have to judge them from the current code alone. Apply any that are still pending (`/speckit.implement`), then run `/speckit.ripple.check`; scan again afterwards only if code unrelated to the fixes changed as well. Or reply "scan anyway" to scan now.
 
 Continue only when the user replies "scan anyway". This applies to every mode, `--diff` included, and matters most when the scan was offered by the `after_implement` hook right after `/speckit.implement` applied Ripple's fix tasks.
 
