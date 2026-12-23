@@ -277,8 +277,8 @@ A finding answered "handled" (set to `RESOLVED`, or `MITIGATED` when partly cove
    ```markdown
    ## Next Steps
 
-   - [ ] Decide — {IDs of `OPEN` and `WORSENED` findings not listed on the next line, CRITICAL first}: run `/speckit.ripple.resolve`
-   - [ ] Apply planned fixes — {IDs of `RESOLUTION_PLANNED` findings, and of `OPEN` findings that still have an unchecked `[R-NNN]` task in `tasks.md` — a fix was planned and has not been applied}: run `/speckit.implement` (the fixes are unchecked tasks under "Ripple Fixes" in `tasks.md`; the plans are in `ripple-fixes.md`), then `/speckit.ripple.check`
+   - [ ] Decide — {IDs of `OPEN` and `WORSENED` findings, CRITICAL first}: run `/speckit.ripple.resolve`
+   - [ ] Apply planned fixes — {IDs of `RESOLUTION_PLANNED` findings}: run `/speckit.implement` (the fixes are unchecked tasks under "Ripple Fixes" in `tasks.md`; the plans are in `ripple-fixes.md`), then `/speckit.ripple.check`
    - [ ] Partial fixes to finish or accept — {IDs of `MITIGATED` findings}
    ```
 

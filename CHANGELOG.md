@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `check` leaves a planned fix that has not been applied yet in `RESOLUTION_PLANNED` (it used to go back to `OPEN`). The plan and its task in `tasks.md` still stand, so `Next Steps` keeps saying "apply", `resolve` does not ask again, and `scan` keeps refusing to replace the snapshot
 - `scan --diff` anchors on `Scanned-Tree` instead of `Scanned-Commit`. With an uncommitted implementation HEAD does not move between scans, so the commit anchor reported the whole implementation as "changed since the last scan" and an incremental scan was a full scan. Reports written by 1.1.x are still accepted (their commit is used as the anchor, which over-reports)
 - `check` diffs each file against the scan snapshot, so it sees the fix on its own rather than mixed with the original implementation; its coverage warning uses the same snapshot. `check` never moves `Scanned-Tree`
 - Untracked files are part of the snapshot and appear in diffs as added content — no separate handling
