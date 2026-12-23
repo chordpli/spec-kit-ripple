@@ -52,7 +52,7 @@ Then load from `FEATURE_DIR`:
 - **Optional**: `blueprint.md` (produced by the spec-kit-blueprint companion extension, if installed)
 - **Optional**: `ripple-report.md` (previous scan — merged into, never overwritten; see Step 5)
 
-**Planned fixes not yet verified.** If the previous report has findings in `RESOLUTION_PLANNED`, stop here before doing anything else and tell the user:
+**Planned fixes not yet applied or verified.** If the previous report has findings in `RESOLUTION_PLANNED`, stop here before doing anything else and tell the user:
 
 > Planned fixes not yet applied or verified: {IDs}. `/speckit.ripple.check` verifies them against the snapshot of the last scan, and also analyzes what the fixes themselves changed. A new scan replaces that snapshot, so `check` could no longer diff the fixes and would have to judge them from the current code alone. Apply any that are still pending (`/speckit.implement`), then run `/speckit.ripple.check`; scan again afterwards only if code unrelated to the fixes changed as well. Or reply "scan anyway" to scan now.
 
