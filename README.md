@@ -3,7 +3,7 @@
 > Detect side effects that tests can't catch after implementation.
 
 ![Spec Kit >= 0.2.0](https://img.shields.io/badge/spec--kit-%3E%3D0.2.0-blue)
-![Version 1.1.1](https://img.shields.io/badge/version-1.1.1-green)
+![Version 1.2.0](https://img.shields.io/badge/version-1.2.0-green)
 ![License MIT](https://img.shields.io/badge/license-MIT-brightgreen)
 
 A [Spec Kit](https://github.com/github/spec-kit) community extension that analyzes your implementation for hidden ripple effects — the kind of side effects that pass all tests but break things in production.
@@ -80,7 +80,7 @@ This loop continues until nothing awaits action. The `check` command explicitly 
 ## Installation
 
 ```bash
-specify extension add ripple --from https://github.com/chordpli/spec-kit-ripple/archive/refs/tags/v1.1.1.zip
+specify extension add ripple --from https://github.com/chordpli/spec-kit-ripple/archive/refs/tags/v1.2.0.zip
 ```
 
 Ripple is also listed in the Spec Kit community catalog. The catalog entry can lag behind the latest release — use the pinned URL above when you need a specific version:
@@ -100,9 +100,12 @@ Analyze implementation for untested side effects.
 /speckit.ripple.scan critical        # Critical findings only
 /speckit.ripple.scan --diff          # Incremental scan on changed files
 /speckit.ripple.scan --base develop  # Feature was branched off develop
+/speckit.ripple.scan --consumers ../web-app   # Also read a client repository checked out next to this one
 ```
 
 The baseline is detected automatically (remote default branch, then `origin/main`/`origin/master`/`origin/develop`, then local `main`/`master`); use `--base <ref>` to override. The scan diffs the **working tree** against the baseline, so uncommitted implementation changes are included.
+
+Baseline, change set and snapshot are computed by a bundled script (`scripts/bash/ripple-snapshot.sh`, `scripts/powershell/ripple-snapshot.ps1`) rather than inferred by the agent. Each scan records a snapshot of the working tree as a git tree object (`Scanned-Tree` in the report header), and `--diff` compares against that snapshot — so an incremental scan sees only what changed since the last scan even when nothing has been committed in between. The script does not touch your working tree, index or refs; the feature directory and `.specify/` are left out of the analysis. A snapshot is what `git add -A` would stage, written as loose objects that git prunes on its own schedule — in a repository with large changing files (or Git LFS) each scan stores a copy of what changed.
 
 **Produces**: `specs/{feature}/ripple-report.md`
 
@@ -122,7 +125,9 @@ For each finding, Ripple presents:
 2. 2-4 concrete resolution options with tradeoffs (minimal fix, structural fix, skip)
 3. A recommended option with reasoning
 
-You pick an option, describe your own approach, accept the risk ("skip"), or leave the finding undecided ("later"). Decisions are recorded in `ripple-report.md`, and fix plans are saved to `specs/{feature}/ripple-fixes.md` — a derived view of the report holding only plans still awaiting application. Point `/speckit.implement` at that file to apply them, or implement manually.
+You pick an option, describe your own approach, accept the risk ("skip"), or leave the finding undecided ("later"). Decisions are recorded in `ripple-report.md`. Each planned fix is added to `tasks.md` as an unchecked task under a "Ripple Fixes" phase, so the next `/speckit.implement` applies it like any other task; the detailed plans are in `specs/{feature}/ripple-fixes.md`, a derived view of the report holding only plans still awaiting application.
+
+Some findings are not about code in your repository: data written by the previous version, instances of the old release during a rolling deploy, a client in another repository. For those the report says what would show the risk is handled (`Verify by`), and `resolve` accepts "handled" plus where, when it is already dealt with somewhere the repository does not show.
 
 ### `/speckit.ripple.check`
 
@@ -148,7 +153,7 @@ Ripple hooks into `after_implement` — after running `/speckit.implement`, you'
 Scan for untested side effects? (y/n)
 ```
 
-The hook fires after *every* `/speckit.implement` run — including the one that applies Ripple fix plans. At that point in the loop the right command is `/speckit.ripple.check` (it alone transitions planned findings and runs fix-induced analysis), so run it explicitly; answering "y" to the scan prompt won't verify your fixes.
+The hook fires after *every* `/speckit.implement` run — including the one that applies Ripple fix plans. At that point in the loop the right command is `/speckit.ripple.check` (it alone transitions planned findings and runs fix-induced analysis), so run it explicitly; answering "y" to the scan prompt won't verify your fixes. If you do answer "y" while planned fixes are unverified, `scan` stops and points you at `check` instead of replacing the snapshot the fixes are measured against.
 
 ## Workflow Position
 
@@ -160,8 +165,8 @@ The hook fires after *every* `/speckit.implement` run — including the one that
 /speckit.implement                      → code
                                           ↓ after_implement hook (optional)
 ┌──  /speckit.ripple.scan               → ripple-report.md  ★
-│    /speckit.ripple.resolve            → ripple-fixes.md   ★
-│    Implement fixes
+│    /speckit.ripple.resolve            → fix tasks in tasks.md, plans in ripple-fixes.md  ★
+│    /speckit.implement                 → applies the fix tasks
 │    /speckit.ripple.check              → updated report    ★
 │              ↓
 └── New findings? → loop back
@@ -177,14 +182,15 @@ Spec Kit's core workflow goes from `/speckit.implement` directly to merge. This 
 | File | Created by | Purpose |
 |------|-----------|---------|
 | `specs/{feature}/ripple-report.md` | `scan`, updated by `resolve` and `check` | Side effect findings, resolution history, check history |
-| `specs/{feature}/ripple-fixes.md` | `resolve`, refreshed by `check` | Fix plans still awaiting application — a derived view of the report (status lives only in `ripple-report.md`). Point `/speckit.implement` at it, or implement manually |
+| `specs/{feature}/ripple-fixes.md` | `resolve`, refreshed by `check` | Fix plans still awaiting application — a derived view of the report (status lives only in `ripple-report.md`) |
+| `specs/{feature}/tasks.md` (Spec Kit's own file) | `resolve` adds, rewrites or removes; `check` checks or unchecks | One `[R-NNN]` task per planned fix, under a "Ripple Fixes" phase — this is how `/speckit.implement` picks the fixes up. `check` ticks the task off when the fix is verified and unchecks it when the fix was never applied. Ripple touches no other task |
 
 ## Severity Levels
 
 | Level | Meaning |
 |-------|---------|
-| **CRITICAL** | Could cause data loss, security breach, or system outage in production |
-| **WARNING** | Likely to cause bugs, degraded performance, or operational issues |
+| **CRITICAL** | Could cause data loss, data corruption, security breach, or system outage in production. Data corruption includes a value that is silently wrong — an amount, a balance, an identifier, a permission — once it is stored, or leaves the system in a response, an event or a payment |
+| **WARNING** | Likely to cause bugs, degraded performance, or operational issues — including a wrong value that stays inside the process and is neither stored nor sent anywhere |
 | **INFO** | A real side effect whose blast radius is trivial or already guarded — worth knowing, may be intentional |
 
 ## Complementary Perspectives
@@ -226,11 +232,13 @@ Ripple reads the full diff plus blast radius files. Larger change sets consume m
 | "Run `/speckit.ripple.scan` first" | Scan must run before resolve or check |
 | No findings generated | Confirm the implementation exists on disk and there are committed/staged/unstaged/untracked changes vs. the base branch; if your default branch isn't `main`/`master`/`develop`, pass `--base <ref>` |
 | Prerequisite script not found (`.specify/extensions/ripple/scripts/...`, or a bare `scripts/...` path) | Ripple 1.1.0 resolves the script to the wrong place on Spec Kit 0.12.6 and later, and on some older CLIs. Upgrade to Ripple 1.1.1 |
+| PowerShell refuses to run the snapshot script ("running scripts is disabled on this system") | Windows PowerShell's default execution policy. Install PowerShell 7 (`pwsh`), or allow local scripts for your user; until then the agent uses plain git commands and `--diff` runs as a full scan |
 | Command not available | Check `specify extension list`, restart agent session, reinstall |
 
 ## Requirements
 
 - Spec Kit >= 0.2.0
+- git, and bash or PowerShell to run the bundled snapshot script (without them the agent falls back to plain git commands, and `--diff` runs as a full scan)
 - Existing spec artifacts (`spec.md`, `plan.md`, `tasks.md`)
 - Implemented code on disk
 
@@ -245,4 +253,4 @@ MIT — see [LICENSE](LICENSE)
 
 ---
 
-*Extension Version: 1.1.1 | Spec Kit: >=0.2.0*
+*Extension Version: 1.2.0 | Spec Kit: >=0.2.0*
