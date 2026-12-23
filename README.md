@@ -3,7 +3,7 @@
 > Detect side effects that tests can't catch after implementation.
 
 ![Spec Kit >= 0.2.0](https://img.shields.io/badge/spec--kit-%3E%3D0.2.0-blue)
-![Version 1.1.1](https://img.shields.io/badge/version-1.1.1-green)
+![Version 1.2.0](https://img.shields.io/badge/version-1.2.0-green)
 ![License MIT](https://img.shields.io/badge/license-MIT-brightgreen)
 
 A [Spec Kit](https://github.com/github/spec-kit) community extension that analyzes your implementation for hidden ripple effects — the kind of side effects that pass all tests but break things in production.
@@ -80,7 +80,7 @@ This loop continues until nothing awaits action. The `check` command explicitly 
 ## Installation
 
 ```bash
-specify extension add ripple --from https://github.com/chordpli/spec-kit-ripple/archive/refs/tags/v1.1.1.zip
+specify extension add ripple --from https://github.com/chordpli/spec-kit-ripple/archive/refs/tags/v1.2.0.zip
 ```
 
 Ripple is also listed in the Spec Kit community catalog. The catalog entry can lag behind the latest release — use the pinned URL above when you need a specific version:
@@ -253,4 +253,4 @@ MIT — see [LICENSE](LICENSE)
 
 ---
 
-*Extension Version: 1.1.1 | Spec Kit: >=0.2.0*
+*Extension Version: 1.2.0 | Spec Kit: >=0.2.0*
