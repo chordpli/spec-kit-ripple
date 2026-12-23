@@ -134,12 +134,18 @@ When `Affected` has a `non-code` or `external` entry, the risk may already be ta
 | Option letter ("A", "B", etc.) | Record that option as the chosen resolution |
 | "yes" / "recommended" | Use the recommended option |
 | "skip" | Mark as ACCEPTED_RISK with user's acknowledgment — this is a decision, and it is terminal |
-| "handled" + where | Only for a finding whose `Affected` has a `non-code` or `external` entry (alone or next to code anchors): check that the statement is about **this** finding — it names something that deals with the dependent in `Affected` or matches `Verify by` (a client that reads the new field handles an API finding; it says nothing about a stale cache). Do not decide by matching words against `Verify by`: take the worked case in the finding's `Before` / `After` (if a report written by an earlier version holds none, build one from those two fields and state it to the user first) and walk it through with the user's statement applied. If the bad outcome still happens — the statement is about something else, gives no "where", or names an order or procedure that leaves the case intact or is the very one that produces it — say what this finding would need and ask again. If it fits, mark as RESOLVED on the user's statement (3d). If it deals with only part of what the finding describes — one direction of a version mismatch but not the rollback, one of several `non-code` entries — record `MITIGATED` instead, with the same `Resolution` line plus what remains. For a finding anchored only in code, do not accept it — the code can be checked, so tell the user to run `/speckit.ripple.check` instead |
+| "handled" + where | Only for a finding whose `Affected` has a `non-code` or `external` entry (alone or next to code anchors): test the statement against the finding as described under **Testing a "handled" answer** below, and record RESOLVED, MITIGATED or nothing accordingly. For a finding anchored only in code, do not accept it — the code can be checked, so tell the user to run `/speckit.ripple.check` instead |
 | "later" / "defer" | Record nothing; the finding keeps its current status and is counted as Deferred in Step 4. Move to the next finding |
 | Free-form text | Interpret as a custom resolution strategy — confirm understanding before recording |
 | "stop" / "done" | End the loop early; remaining findings keep their current status |
 
 If the response is ambiguous, ask for a quick clarification (does not count as a new finding).
+
+**Testing a "handled" answer.** Do not decide by matching words against `Verify by` (a client that reads the new field handles an API finding; it says nothing about a stale cache). Take the worked case in the finding's `Before` / `After` (if a report written by an earlier version holds none, build one from those two fields and state it to the user first) and walk it through with the user's statement applied. A finding can hold several cases — one per `non-code` / `external` entry, one per rollout direction; walk each one through. Then, in this order:
+
+1. The statement is about something else, gives no "where", leaves every case intact, or is itself what produces one of them (an order that closes one direction by opening the other) → say what this finding would need and ask again. Record nothing.
+2. The bad outcome is gone in every case → RESOLVED on the user's statement (3d).
+3. It is gone in some cases, and the statement does nothing to the others (it handles the stale entries but not the rollback) → `MITIGATED`, with the same `Resolution` line plus what remains.
 
 #### 3d: Record the Resolution Decision
 
@@ -271,8 +277,8 @@ A finding answered "handled" (set to `RESOLVED`, or `MITIGATED` when partly cove
    ```markdown
    ## Next Steps
 
-   - [ ] Decide — {IDs of `OPEN` and `WORSENED` findings, CRITICAL first}: run `/speckit.ripple.resolve`
-   - [ ] Apply planned fixes — {IDs of `RESOLUTION_PLANNED` findings}: run `/speckit.implement` (the fixes are unchecked tasks under "Ripple Fixes" in `tasks.md`; the plans are in `ripple-fixes.md`), then `/speckit.ripple.check`
+   - [ ] Decide — {IDs of `OPEN` and `WORSENED` findings not listed on the next line, CRITICAL first}: run `/speckit.ripple.resolve`
+   - [ ] Apply planned fixes — {IDs of `RESOLUTION_PLANNED` findings, and of `OPEN` findings that still have an unchecked `[R-NNN]` task in `tasks.md` — a fix was planned and has not been applied}: run `/speckit.implement` (the fixes are unchecked tasks under "Ripple Fixes" in `tasks.md`; the plans are in `ripple-fixes.md`), then `/speckit.ripple.check`
    - [ ] Partial fixes to finish or accept — {IDs of `MITIGATED` findings}
    ```
 

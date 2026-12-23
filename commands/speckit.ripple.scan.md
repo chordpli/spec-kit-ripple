@@ -176,7 +176,7 @@ Specific change (diff hunk) → Affected dependent (blast radius file) → Side 
 
 **Causation test**: Before reporting a finding, ask: *Would this problem exist in its current form and severity if the change had not been made?* If it existed and the change did not affect it — it is pre-existing, do NOT report it. If the change introduced it OR measurably worsened it — report it, stating the before/after severity delta.
 
-**Unit of a finding**: a finding is one *cause* (a change) producing one *consequence* (what goes wrong). The same consequence reaching several places — three callers that all now treat cents as dollars — is **one** finding, and its `Affected` lists every place. Different consequences of the same change (a wrong amount shown; a threshold that no longer fires) are separate findings, and so is the same consequence arising from different changes. Before writing the report, merge candidates that share a cause and a consequence; never split one to raise a count. The category is the one that names how the consequence fails — exactly one per finding, even when several could be argued.
+**Unit of a finding**: a finding is one *cause* (a change) producing one *consequence* (what goes wrong). A consequence is the outcome someone would observe, not the mechanism behind it: "cents read as dollars" is a mechanism and can have several consequences. The same consequence reaching several places — the invoice and the receipt both print $22.00 as $2200.00 — is **one** finding, and its `Affected` lists every place. Different consequences of the same change (an amount printed 100 times too large; a large-order flag that now fires at $5) are separate findings, and so is the same consequence arising from different changes. Before writing the report, merge candidates that share a cause and a consequence; never split one to raise a count. The category is the one that names how the consequence fails — exactly one per finding, even when several could be argued.
 
 Work through all 9 categories for each change. Finding nothing in a category is the normal outcome for most diffs — move on; never invent a finding to fill a category. **Zero findings overall is a valid, successful result.**
 
@@ -420,8 +420,8 @@ For the header's `**Branch**` field, use `git rev-parse --abbrev-ref HEAD`; if i
 
 ## Next Steps
 
-- [ ] Decide — {IDs of `OPEN` and `WORSENED` findings, CRITICAL first}: run `/speckit.ripple.resolve`
-- [ ] Apply planned fixes — {IDs of `RESOLUTION_PLANNED` findings}: run `/speckit.implement` (the fixes are unchecked tasks under "Ripple Fixes" in `tasks.md`; the plans are in `ripple-fixes.md`), then `/speckit.ripple.check`
+- [ ] Decide — {IDs of `OPEN` and `WORSENED` findings not listed on the next line, CRITICAL first}: run `/speckit.ripple.resolve`
+- [ ] Apply planned fixes — {IDs of `RESOLUTION_PLANNED` findings, and of `OPEN` findings that still have an unchecked `[R-NNN]` task in `tasks.md` — a fix was planned and has not been applied}: run `/speckit.implement` (the fixes are unchecked tasks under "Ripple Fixes" in `tasks.md`; the plans are in `ripple-fixes.md`), then `/speckit.ripple.check`
 - [ ] Partial fixes to finish or accept — {IDs of `MITIGATED` findings}
 ````
 
