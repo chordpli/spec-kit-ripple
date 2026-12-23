@@ -126,7 +126,7 @@ The fixes themselves can introduce new ripple effects. For each finding whose st
 
 Update the existing `ripple-report.md` in place:
 
-1. **Update finding statuses** — change each finding's non-terminal status (`OPEN`, `RESOLUTION_PLANNED`, `MITIGATED`, `WORSENED`) to `RESOLVED`, `MITIGATED`, `WORSENED`, or `STALE` as determined (or back to `OPEN` when a planned fix is missing)
+1. **Update finding statuses** — change each finding's non-terminal status (`OPEN`, `RESOLUTION_PLANNED`, `MITIGATED`, `WORSENED`) to `RESOLVED`, `MITIGATED`, `WORSENED`, or `STALE` as determined (or `OPEN` when a planned fix was applied without effect; a fix not yet applied stays `RESOLUTION_PLANNED`)
 2. **Add resolution notes** — for each status change, append:
 
 ```markdown
