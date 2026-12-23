@@ -30,12 +30,14 @@ Parse the user's input for optional arguments:
 | `critical` | Only report critical-severity findings |
 | `--diff` | Incremental scan — only files changed since the last scan |
 | `--base <ref>` | Compare against `<ref>` instead of the auto-detected base branch |
+| `--consumers <dir>[,<dir>...]` | Also read these directories — other repositories that consume this one (a client app, another service). They are searched for dependents; they are never diffed and never part of the change set |
 
 Examples:
 - `/speckit.ripple.scan` — full scan, all severities
 - `/speckit.ripple.scan critical` — critical issues only
 - `/speckit.ripple.scan --diff` — incremental scan on changed files
 - `/speckit.ripple.scan --base develop` — feature was branched off `develop`
+- `/speckit.ripple.scan --consumers ../web-app` — the API's web client is checked out next to this repository
 
 ## Workflow
 
@@ -49,6 +51,12 @@ Then load from `FEATURE_DIR`:
 - **Optional** (when listed in `AVAILABLE_DOCS`): `data-model.md`, `contracts/`, `checklists/`
 - **Optional**: `blueprint.md` (produced by the spec-kit-blueprint companion extension, if installed)
 - **Optional**: `ripple-report.md` (previous scan — merged into, never overwritten; see Step 5)
+
+**Planned fixes not yet applied or verified.** If the previous report has findings in `RESOLUTION_PLANNED`, stop here before doing anything else and tell the user:
+
+> Planned fixes not yet applied or verified: {IDs}. `/speckit.ripple.check` verifies them against the snapshot of the last scan, and also analyzes what the fixes themselves changed. A new scan replaces that snapshot, so `check` could no longer diff the fixes and would have to judge them from the current code alone. Apply any that are still pending (`/speckit.implement`), then run `/speckit.ripple.check`; scan again afterwards only if code unrelated to the fixes changed as well. Or reply "scan anyway" to scan now.
+
+Continue only when the user replies "scan anyway". This applies to every mode, `--diff` included, and matters most when the scan was offered by the `after_implement` hook right after `/speckit.implement` applied Ripple's fix tasks.
 
 ### Step 2: Establish Baseline and Identify Changes
 
@@ -122,13 +130,27 @@ An incremental scan anchors on the snapshot the previous scan recorded, not on a
 
 #### 2c: Identify the Blast Radius
 
-For each file in the change set, find its **dependents** — files outside the change set that consume it:
+For each file in the change set, find its **dependents** — the code that consumes what changed. A dependent is defined by the code, not by the file: a function in another file, and equally an unchanged function in a file that is itself in the change set. A large file with one changed function still has every other function in it as a candidate dependent.
 
 1. From each diff hunk, collect the changed exported symbols (function/class/constant names) and the module's import path or basename.
-2. Search the repository for those symbols and import paths using language-appropriate patterns (`import`, `require`, `from`, `use`, `#include`, configuration references), excluding the change set itself.
+2. Search the repository for those symbols and import paths using language-appropriate patterns (`import`, `require`, `from`, `use`, `#include`, configuration references). Exclude only the changed hunks themselves — search the unchanged code of a changed file like any other file.
 3. **Read each candidate file.** A Blast Radius entry is valid only if you opened the dependent and confirmed it consumes the changed behavior. Never list a file you did not read.
 
-The blast radius also includes **non-code dependents** the diff puts at risk: data persisted by the prior version that the new code must still read, caches holding old-format values across a deploy, in-flight queue messages, and old-version instances running during a rolling deploy.
+The blast radius also includes two kinds of dependent that are not code you can open in this repository:
+
+- **Non-code dependents** the diff puts at risk: data persisted by the prior version that the new code must still read, caches holding old-format values across a deploy, in-flight queue messages, and old-version instances running during a rolling deploy.
+- **External consumers** of a contract the diff changes — an HTTP request or response, an event, a file or message format, the public API of a published package — whose code lives in another repository.
+
+When `--consumers` is given, each of those directories is readable: search it for what crosses the boundary (endpoint paths, field names, event names, enum values — not this repository's internal symbols) and read what you find, exactly as for a dependent inside the repository. A consumer you read this way is an ordinary code dependent. Only consumers outside the repository **and** outside every `--consumers` directory are "external".
+
+**Which version of a consumer.** A `--consumers` directory is read as it is checked out; record its branch and commit in the `Consumers Read` header line. When that checkout is itself on a branch made for the same work, it shows the consumer *after* its own adaptation — but the consumer that meets this change first is the one already released. The tip of the consumer's default branch is the closest thing to it that you can read: find the branch with `git -C {dir} symbolic-ref --short refs/remotes/origin/HEAD` (if that fails, try `origin/main`, `origin/master`, then local `main`, `master`), then `git -C {dir} show {default branch}:{path}`. Record that commit in `Consumers Read` too. If the directory is not a git repository or none of those refs exists, write `released version not read` for it in `Consumers Read`, and give any finding about the released consumer `Confidence: low`. Then check both directions of the rollout, each with a worked case:
+
+- the **released consumer against the new contract** (this repository deployed first), and
+- the **adapted consumer against the old contract** — the BASE version of this repository (the consumer deployed first, or this repository rolled back).
+
+Where a direction goes wrong, the dependent at risk is `non-code — the released {consumer}, until {its change} is deployed` (or the adapted consumer against the previous release of this repository). Under `Verify by`, write what actually closes the window: a deploy order when exactly one direction is safe, and otherwise the compatibility code that makes either order safe — never a deploy order that you have not checked from both sides.
+
+The header's dependent count is the number of code dependents you read, counted by symbol, in this repository and in the `--consumers` directories (a symbol read in two versions of a consumer counts once). Non-code and external dependents add nothing to the count.
 
 These dependents are where ripple effects manifest. Read them to understand what assumptions they make about the changed code. Trace at least one level of dependents for every changed file; when a finding looks CRITICAL, trace a second level (the dependents of the dependents).
 
@@ -153,6 +175,8 @@ Specific change (diff hunk) → Affected dependent (blast radius file) → Side 
 ```
 
 **Causation test**: Before reporting a finding, ask: *Would this problem exist in its current form and severity if the change had not been made?* If it existed and the change did not affect it — it is pre-existing, do NOT report it. If the change introduced it OR measurably worsened it — report it, stating the before/after severity delta.
+
+**Unit of a finding**: a finding is one *cause* (a change) producing one *consequence* (what goes wrong). A consequence is the outcome someone would observe, not the mechanism behind it: "cents read as dollars" is a mechanism and can have several consequences. The same consequence reaching several places — the invoice and the receipt both print $22.00 as $2200.00 — is **one** finding, and its `Affected` lists every place. Different consequences of the same change (an amount printed 100 times too large; a large-order flag that now fires at $5) are separate findings, and so is the same consequence arising from different changes. Before writing the report, merge candidates that share a cause and a consequence; never split one to raise a count. The category is the one that names how the consequence fails — exactly one per finding, even when several could be argued.
 
 Work through all 9 categories for each change. Finding nothing in a category is the normal outcome for most diffs — move on; never invent a finding to fill a category. **Zero findings overall is a valid, successful result.**
 
@@ -290,19 +314,35 @@ For each finding, assign a severity:
 
 | Severity | Criteria |
 |----------|----------|
-| **CRITICAL** | Could cause data loss, security breach, or system outage in production |
-| **WARNING** | Likely to cause bugs, degraded performance, or operational issues |
+| **CRITICAL** | Could cause data loss, data corruption, security breach, or system outage in production. Data corruption includes a value that is silently wrong — an amount, a balance, an identifier, a permission — once it is stored, or leaves the system in a response, an event or a payment |
+| **WARNING** | Likely to cause bugs, degraded performance, or operational issues — including a wrong value that stays inside the process and is neither stored nor sent anywhere |
 | **INFO** | A real side effect whose blast radius is trivial or already guarded — worth knowing, may be intentional |
 
 Severity reflects worst-case impact **if the side effect is real**; confidence is tracked separately. If you cannot confirm a suspected side effect actually fires, do not drop it and do not downgrade it — assign severity by impact-if-real and add a `Confidence: low` line to the finding stating what evidence you could not obtain. INFO is for confirmed side effects whose blast radius is trivial or already guarded — never a stand-in for uncertainty.
+
+**Consumers you cannot read.** For an external consumer you cannot verify anything on the consuming side, so do not guess at its code and do not write a finding per imagined consumer: all the unread consumers of one changed contract are a single `external` anchor. The unit rule still decides how many findings there are — one per consequence. Judge each on the contract change itself, which you can read in the diff:
+
+| Contract change | Finding |
+|---|---|
+| **Breaking** — a field or value removed, renamed, retyped, or given a new meaning or unit; a new required input; a different status code or error shape for a case that already existed | Severity by impact-if-real, with `Confidence: low — consumer not read: {which consumer to check}` |
+| **Additive** — a new optional field, a new endpoint, a new value produced only on new code paths | No finding, unless you can give a worked case in which an existing consumer receives something it did not before (a new enum value in a list it already reads, a new event type on a stream it already subscribes to); then severity by the table as usual, with `Confidence: low` |
+
+Every finding, at any confidence, needs a concrete before and after that you read in the diff or the code. The test for both is one worked case: name an input, a stored state or a sequence of events that this system can plausibly meet, and say what the old code did with it and what the new code does.
+
+- You can name the case and the two outcomes differ → the side effect is **confirmed**. Write the case in `Before` / `After`. Do not dismiss it as hypothetical because you have not seen such an input in the repository — a price with two decimals, a retry, a deploy with a warm cache are ordinary.
+- You can name the case, but whether the outcomes differ depends on something you cannot read (a consumer's code, production data, a runtime setting) → `Confidence: low`, stating what you could not read.
+- You cannot name a case → it is a hypothetical, out of scope. Do not report it.
+
+A change that adds a new path has no old code for that path, so "before" is not what the path used to do. It is what the rest of the system could rely on until now: every sibling path logs its outcome, every success leaves a record, every caller gets an error it can act on. The worked case is the one in which the new path breaks that — it succeeds and leaves no record, it fails and only a log line says so. That is a difference in outcome, and such a gap is a finding, not a comment on the quality of new code.
 
 ### Step 5: Generate ripple-report.md
 
 Create `ripple-report.md` in `FEATURE_DIR` (typically `specs/{feature}/ripple-report.md`) — or **merge into it** if it already exists:
 
 - Preserve every existing finding, its ID, its current status, and all Resolution History / Check History sections.
+- Before appending anything, compare each candidate with every finding already in the report, whatever its status. Same cause and same consequence → it is that finding: no new ID, and a status other than OPEN stays as it was decided (a finding accepted as a risk, or handled outside the repository, still has its cause in the code — that is expected, not a new finding). Two exceptions, both appended as a new finding that names the old one and leaves it untouched: a finding `/speckit.ripple.check` marked RESOLVED from the code, whose side effect a worked case shows is present again ("Regression of R-{NNN}: …"); and a `STALE` finding whose code turns out to have moved rather than gone, so the side effect is still there at a new place ("R-{NNN} at its new location: …").
 - A full re-scan re-evaluates existing OPEN findings (update them in place) and **appends** newly discovered findings. It MUST NOT reset any non-OPEN finding back to OPEN, renumber anything, or drop history.
-- The header lines `Scanned`, `Baseline`, `Base-Ref`, `Scanned-Commit`, `Scanned-Tree`, `Change Set` and `Blast Radius` always describe the latest scan — overwrite them. `Scanned-Tree` is what the next `--diff` scan and `/speckit.ripple.check` compare against; record the SNAPSHOT from Step 2a, taken before this report was written.
+- The header lines `Scanned`, `Baseline`, `Base-Ref`, `Scanned-Commit`, `Scanned-Tree`, `Change Set` and `Blast Radius` always describe the latest scan — overwrite them. `Consumers Read` accumulates instead: keep every directory an earlier scan listed, update the branch and commit of those read again now, add new ones; a scan without `--consumers` leaves the line as it is. Findings anchored in those directories stay in the report, and `/speckit.ripple.check` needs the line to recognize them. `Scanned-Tree` is what the next `--diff` scan and `/speckit.ripple.check` compare against; record the SNAPSHOT from Step 2a, taken before this report was written.
 - Finding IDs are globally monotonic across all commands and modes: next ID = highest `R-{NNN}` present in the report + 1, never reused. Start at `R-001` only when no previous report exists.
 - If the scan ran with the `critical` filter, add a header note: `> critical-only scan — WARNING/INFO not analyzed; run a full scan to complete the matrix.`
 - Inversely, when a full scan (no `critical` filter) merges into a report carrying that note, remove the note and replace every "—" matrix cell with a real count now that WARNING/INFO have been analyzed.
@@ -318,6 +358,7 @@ For the header's `**Branch**` field, use `git rev-parse --abbrev-ref HEAD`; if i
 **Scanned-Commit**: `{full HEAD SHA at scan time}`
 **Scanned-Tree**: `{SNAPSHOT — the full tree SHA from Step 2a, or "unavailable"}`
 **Change Set**: {N} files changed | **Blast Radius**: {M} dependents checked
+**Consumers Read**: {each `--consumers` directory as given, with the branch and short commit checked out and of the default branch read — `../web-app (feat/x @ 1a2b3c4; main @ 5d6e7f8)` — or "none — consumers outside this repository were not read"}
 **Findings**: {critical} critical, {warning} warning, {info} info (cumulative — never decremented)
 **Status**: {open} open, {planned} planned, {accepted} accepted-risk, {resolved} resolved, {mitigated} mitigated, {worsened} worsened, {stale} stale
 
@@ -333,8 +374,9 @@ For the header's `**Branch**` field, use `git rev-parse --abbrev-ref HEAD`; if i
 
 - **Category**: {exactly one primary category}
 - **Cause**: {What specific change (file + diff hunk) introduced this side effect}
-- **Affected**: `{path/to/affected/file}` › `{symbol}` (≈line {N}) — the code that is now at risk
-- **Blast Radius**: `{other_affected_1}`, `{other_affected_2}`
+- **Affected**: `{path/to/affected/file}` › `{symbol}` (≈line {N}) — the code that is now at risk; one `path › symbol` per place, separated by `;`, when the same consequence reaches several. A place inside a `--consumers` directory is written with the directory as it was given (`../web-app/src/api.ts › fetchOrder`). For a dependent that is not code here, write `non-code — {what exactly: rows written before this change in table X; instances of the previous release during a rolling deploy}` or `external — consumers of {the contract}`. When code in this repository hands that data or contract over unchecked (the function that reads the cache, the handler that builds the response), list it as well, first: it is where a fix on this side would go
+- **Verify by**: {the artifact that would show the risk is handled, and where it would appear — a migration or backfill, a compatibility branch in the reader, a contract test, a deploy-order note in a named runbook} _(include this line whenever `Affected` has a `non-code` or `external` entry, alone or next to code anchors: for that entry there is no code to re-read, so `/speckit.ripple.check` looks for this instead)_
+- **Blast Radius**: {dependents further downstream that inherit the consequence, if any — `path › symbol`}
 - **Before**: {How this behaved before the change — grounded in the removed hunk lines or the BASE version}
 - **After**: {How this behaves now — and why that's a problem}
 - **Why Tests Miss It**: {The concrete test gap — checked against the actual test suite}
@@ -378,12 +420,14 @@ For the header's `**Branch**` field, use `git rev-parse --abbrev-ref HEAD`; if i
 
 ## Next Steps
 
-- [ ] Address CRITICAL findings before merging
-- [ ] Review WARNING findings with the team
-- [ ] Run `/speckit.ripple.check` after fixes to verify resolution
+- [ ] Decide — {IDs of `OPEN` and `WORSENED` findings, CRITICAL first}: run `/speckit.ripple.resolve`
+- [ ] Apply planned fixes — {IDs of `RESOLUTION_PLANNED` findings}: run `/speckit.implement` (the fixes are unchecked tasks under "Ripple Fixes" in `tasks.md`; the plans are in `ripple-fixes.md`), then `/speckit.ripple.check`
+- [ ] Partial fixes to finish or accept — {IDs of `MITIGATED` findings}
 ````
 
-As a finding moves through its lifecycle, `resolve` appends a `**Resolution Strategy**` line and `check` appends a `**Resolution**` line to the finding block — a mature finding carries the base fields above plus these.
+`## Next Steps` is derived from the finding statuses, never edited by hand: every command that changes a status rewrites the whole section from the current statuses, in the form above. Leave out a line that has no findings; when no line is left, write "Nothing awaits action — every finding is RESOLVED, ACCEPTED_RISK or STALE."
+
+As a finding moves through its lifecycle, `resolve` appends a `**Resolution Strategy**` line and `check` appends a `**Resolution**` line to the finding block (`resolve` writes the `**Resolution**` line itself when the user reports a risk handled outside the repository) — a mature finding carries the base fields above plus these.
 
 ### Step 6: Report
 
@@ -396,16 +440,16 @@ Output a summary:
 ## Rules
 
 - **Delta-anchored (MOST IMPORTANT)**: Every finding MUST be causally linked to a specific change in the implementation diff. If a problem existed before the change and the change did not affect it, do NOT report it; if the change introduced or measurably worsened it, report it. Pre-existing issues, general code smells, and hypothetical future problems are out of scope. This is not a code review.
-- **Before/After grounded in evidence**: Each finding must describe behavior BEFORE and AFTER the change, and the before-state must be grounded in code you actually read — the removed (`-`) hunk lines or the baseline version via `git show {BASE}:{path}`. If you cannot ground both states, it is a general observation, not a side effect — do not report it.
+- **Before/After grounded in evidence**: Each finding must describe behavior BEFORE and AFTER the change, and the before-state must be grounded in code you actually read — the removed (`-`) hunk lines or the baseline version via `git show {BASE}:{path}`. For a path the change adds, the before-state is what the code around it did at BASE — the sibling paths and callers you read (Step 4). If you cannot ground both states, it is a general observation, not a side effect — do not report it.
 - **Evidence-based**: Every finding must reference both the causing change (diff hunk — or the file-level add/delete/rename/submodule bump where no hunks exist) AND the affected code (file, symbol, approximate line). No vague warnings.
-- **Why Tests Miss It, concretely**: Before writing this field, search the test suite for the changed symbols. If a test already covers the side effect, drop the finding — the goal is to find what tests *miss*. Otherwise name the concrete gap (fixture too small, dependency mocked away, boundary not exercised, timing/order not reproduced) — never just "untested".
+- **Why Tests Miss It, concretely**: Before writing this field, search the test suite for the changed symbols. Drop a finding only when a test would **fail if the side effect occurred** — it exercises the dependent and asserts the consequence does not happen. A test that asserts the changed behavior itself ("the error is swallowed", "the function returns cents") is not coverage of the side effect: it pins the cause in place and says nothing about what that behavior does downstream. Keep the finding and say so in this field — the goal is to find what tests *miss*. Otherwise name the concrete gap (fixture too small, dependency mocked away, boundary not exercised, timing/order not reproduced) — never just "untested".
 - **One primary category per finding**: Assign exactly one category — the *mechanism* of the side effect; mention secondary lenses in prose only (for the Data Flow / Interface Contract boundary, see Category 3).
 - **Zero findings ≠ empty scan**: A zero-finding report is valid only when the diff was non-empty and fully analyzed. An empty or failed diff aborts with an explanation — never a clean report.
-- **Status vocabulary (one state machine; each command owns its transitions)**: Non-terminal = `OPEN`, `RESOLUTION_PLANNED`, `MITIGATED`, `WORSENED` (check re-verifies all of these; resolve queues `OPEN`/`WORSENED` by default); terminal = `RESOLVED`, `ACCEPTED_RISK`, `STALE` (skipped unless explicitly named by ID). scan creates findings as OPEN; resolve sets RESOLUTION_PLANNED or ACCEPTED_RISK; check sets RESOLVED, MITIGATED, WORSENED, STALE — or back to OPEN.
+- **Status vocabulary (one state machine; each command owns its transitions)**: Non-terminal = `OPEN`, `RESOLUTION_PLANNED`, `MITIGATED`, `WORSENED` (check re-verifies all of these; resolve queues `OPEN`/`WORSENED` by default); terminal = `RESOLVED`, `ACCEPTED_RISK`, `STALE` (skipped unless explicitly named by ID). scan creates findings as OPEN; resolve sets RESOLUTION_PLANNED or ACCEPTED_RISK — and RESOLVED or MITIGATED only for a `non-code` / `external` risk the user states is handled outside the repository; check sets RESOLVED, MITIGATED, WORSENED, STALE — or back to OPEN.
 - **Merge, never overwrite**: When a previous `ripple-report.md` exists, merge as described in Step 5 — preserve IDs, statuses, and history sections; never renumber or silently drop findings.
 - **No false confidence**: If a category cannot be fully analyzed (e.g., no access to runtime behavior), state the limitation explicitly in the report.
 - **Project-agnostic categories**: Apply categories based on what the code actually does, not what domain it belongs to. A CLI tool can have concurrency issues; an embedded system can have interface contract problems.
-- **Severity honesty**: Severity is the worst-case impact *if the side effect is real* (Step 4) — CRITICAL only for data loss, security breach, or outage. Never raise severity to draw attention, and never lower it to express doubt; doubt goes in the `Confidence` line.
+- **Severity honesty**: Severity is the worst-case impact *if the side effect is real* (Step 4) — CRITICAL only for data loss, data corruption, security breach, or outage. Never raise severity to draw attention, and never lower it to express doubt; doubt goes in the `Confidence` line.
 - **Read before judging**: Before flagging a side effect, read the actual implementation of the affected code AND its dependents. Do not assume behavior from names or signatures alone.
 - **Blast radius completeness**: Trace dependents to the depth specified in Step 2c — one level for every changed file, two for CRITICAL findings.
 - **Scale-aware analysis**: For large change sets (16+ files), prioritize depth over breadth — focus blast radius tracing on the most structurally significant changes (shared modules, interfaces, configuration) rather than trying to trace every file equally. When the `critical` filter is active, skip WARNING/INFO analysis entirely to conserve context, fill their matrix cells with "—", and add the header note from Step 5.
